@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { applyThemeColors, getAccentColorForTheme } from '../utils/themePresets'
 
 export function useTheme({ settings }) {
-  const prevThemeRef = useRef(settings.theme)
-  const [systemTheme, setSystemTheme] = useState('light')
+  const [systemTheme, setSystemTheme] = useState(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    }
+    return 'light'
+  })
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -18,6 +22,8 @@ export function useTheme({ settings }) {
   const isDarkMode = settings.theme === 'auto'
     ? systemTheme === 'dark'
     : settings.theme === 'dark'
+
+  const prevResolvedThemeRef = useRef(null)
 
   const currentAccentColor = getAccentColorForTheme(
     settings.accentPreset || 'warm-orange',
@@ -59,29 +65,34 @@ export function useTheme({ settings }) {
 
   useEffect(() => {
     const root = document.documentElement
-    const appRoot = document.getElementById('root')
-
     root.style.setProperty('--sidebar-width', `${settings.sidebarWidth}px`)
     root.style.setProperty('--lyric-width', `${settings.lyricWidth}px`)
     root.style.setProperty('--player-height', `${settings.playerHeight}px`)
+  }, [settings.sidebarWidth, settings.lyricWidth, settings.playerHeight])
 
+  useEffect(() => {
+    const root = document.documentElement
+    const appRoot = document.getElementById('root')
     const targetTheme = isDarkMode ? 'dark' : 'light'
+    const prevTheme = prevResolvedThemeRef.current
+    prevResolvedThemeRef.current = targetTheme
 
-    if (targetTheme) {
-      if (prevThemeRef.current && prevThemeRef.current !== targetTheme && appRoot) {
-        appRoot.classList.add('theme-transitioning')
-        root.setAttribute('data-theme', targetTheme)
-        applyThemeColors(currentAccentColor, isDarkMode)
-        const timer = setTimeout(() => {
-          appRoot.classList.remove('theme-transitioning')
-        }, 550)
-        return () => clearTimeout(timer)
-      }
+    if (prevTheme && prevTheme !== targetTheme && appRoot) {
+      appRoot.classList.add('theme-transitioning')
       root.setAttribute('data-theme', targetTheme)
       applyThemeColors(currentAccentColor, isDarkMode)
-      prevThemeRef.current = targetTheme
+      const timer = setTimeout(() => {
+        appRoot.classList.remove('theme-transitioning')
+      }, 550)
+      return () => {
+        clearTimeout(timer)
+        appRoot.classList.remove('theme-transitioning')
+      }
     }
-  }, [settings, isDarkMode, currentAccentColor])
+
+    root.setAttribute('data-theme', targetTheme)
+    applyThemeColors(currentAccentColor, isDarkMode)
+  }, [isDarkMode, currentAccentColor])
 
   return {
     isDarkMode,

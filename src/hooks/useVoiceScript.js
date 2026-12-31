@@ -43,6 +43,8 @@ export function useVoiceScript({
   duration = 0,
   cues = [],
   onToast,
+  preScannedScripts = null,
+  isActive = true,
 }) {
   const [scriptFiles, setScriptFiles] = useState([])
   const [selectedScriptPath, setSelectedScriptPath] = useState(null)
@@ -55,7 +57,16 @@ export function useVoiceScript({
 
   const userScrollTimeoutRef = useRef(null)
 
-  // 1. 扫描当前作品的所有台本文本文件
+  useEffect(() => {
+    return () => {
+      if (userScrollTimeoutRef.current) {
+        clearTimeout(userScrollTimeoutRef.current)
+        userScrollTimeoutRef.current = null
+      }
+    }
+  }, [])
+
+  // 1. 扫描当前作品的所有台本文本文件（优先复用单次目录扫描结果；非激活视图时延迟到需要时再扫）
   useEffect(() => {
     let cancelled = false
 
@@ -66,6 +77,21 @@ export function useVoiceScript({
         setRawText('')
         return
       }
+
+      if (Array.isArray(preScannedScripts)) {
+        setScriptFiles(preScannedScripts)
+        if (preScannedScripts.length > 0) {
+          const audioName = currentAudio?.name || ''
+          const sorted = [...preScannedScripts].sort((a, b) => scoreScriptMatch(b.name, audioName) - scoreScriptMatch(a.name, audioName))
+          setSelectedScriptPath(sorted[0].path)
+        } else {
+          setSelectedScriptPath(null)
+          setRawText('')
+        }
+        return
+      }
+
+      if (!isActive) return
 
       try {
         const files = await scanScriptFilesRecursively(work.folderPath, work.folderPath)
@@ -95,7 +121,7 @@ export function useVoiceScript({
     return () => {
       cancelled = true
     }
-  }, [work?.id, work?.folderPath, work?.isOnline])
+  }, [work?.id, work?.folderPath, work?.isOnline, preScannedScripts, isActive])
 
   // 2. 当切曲目时，重新智能挑选最匹配当前音频的台本
   useEffect(() => {
@@ -112,13 +138,13 @@ export function useVoiceScript({
     }
   }, [currentAudio?.path, scriptFiles])
 
-  // 3. 读取并加载选中的台本内容
+  // 3. 读取并加载选中的台本内容（仅在台本展示区可见时读取，避免后台空耗磁盘与内存）
   useEffect(() => {
     let isMounted = true
 
     async function fetchContent() {
-      if (!selectedScriptPath || !window.electronAPI?.readFile) {
-        setRawText('')
+      if (!isActive || !selectedScriptPath || !window.electronAPI?.readFile) {
+        if (!selectedScriptPath) setRawText('')
         return
       }
 
@@ -145,17 +171,17 @@ export function useVoiceScript({
     return () => {
       isMounted = false
     }
-  }, [selectedScriptPath, onToast])
+  }, [selectedScriptPath, onToast, isActive])
 
   // 4. 解析结构化剧本数据
   const scriptLines = useMemo(() => {
+    if (!isActive || !rawText) return []
     return parseScriptContent(rawText)
-  }, [rawText])
+  }, [rawText, isActive])
 
-  // 5. 实时计算当前激活的高亮行：只订阅“高亮行索引”这个派生值，
-  //    每个 tick 只做一次纯计算，索引变化时才让订阅方（提词器/台本面板）重渲染。
+  // 5. 实时计算当前激活的高亮行：仅在台本展示区激活时订阅，避免播放中后台每行台本触发 App 整树重渲染
   const activeLineIndex = usePlaybackSelector((time) => {
-    if (!scriptLines || scriptLines.length === 0) return -1
+    if (!isActive || !scriptLines || scriptLines.length === 0) return -1
     // 优先时间戳与字幕比对
     const matched = findActiveScriptLine(time, scriptLines, cues)
     if (matched !== -1) return matched
@@ -211,6 +237,10 @@ export function useVoiceScript({
   // 复制台词到剪贴板
   const handleCopyLine = useCallback((text) => {
     if (!text) return
+    if (!navigator.clipboard?.writeText) {
+      onToast?.('当前环境不支持剪贴板复制', 'warning')
+      return
+    }
     navigator.clipboard.writeText(text).then(() => {
       onToast?.('台词已复制到剪贴板', 'success')
     }).catch(() => {

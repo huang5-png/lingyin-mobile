@@ -315,13 +315,14 @@ export function findAllSubtitlesForAudio(audioName, subtitleFiles, audioPath) {
   return results
 }
 
-async function scanRecursive(dirPath, baseDir) {
+async function scanRecursive(dirPath, baseDir, depth = 0) {
   const result = { audioFiles: [], subtitleFiles: [] }
+  if (depth > 16) return result
   const files = await window.electronAPI.readDir(dirPath)
 
   for (const file of files) {
     if (file.isDirectory) {
-      const subResult = await scanRecursive(file.path, baseDir)
+      const subResult = await scanRecursive(file.path, baseDir, depth + 1)
       result.audioFiles.push(...subResult.audioFiles)
       result.subtitleFiles.push(...subResult.subtitleFiles)
     } else if (isAudioFile(file.name)) {
@@ -364,6 +365,33 @@ export function naturalCompare(a, b) {
 }
 
 export async function scanFolder(folderPath) {
+  // 优先走原生单次递归扫描，避免多级子目录产生几十次跨桥 IPC
+  if (typeof window !== 'undefined' && typeof window.electronAPI?.scanWorkDir === 'function') {
+    try {
+      const nativeRes = await window.electronAPI.scanWorkDir(folderPath)
+      if (nativeRes && Array.isArray(nativeRes.audioFiles)) {
+        const audioFiles = nativeRes.audioFiles.map((f) => ({
+          ...f,
+          displayName: (f.relativePath || f.name).replace(/[\\/]/g, ' / '),
+        }))
+        const subtitleFiles = (nativeRes.subtitleFiles || []).map((f) => ({
+          ...f,
+          displayName: (f.relativePath || f.name).replace(/[\\/]/g, ' / '),
+        }))
+        audioFiles.sort((a, b) => naturalCompare(a.relativePath || a.name, b.relativePath || b.name))
+        subtitleFiles.sort((a, b) => naturalCompare(a.relativePath || a.name, b.relativePath || b.name))
+        return {
+          folderPath,
+          folderName: await window.electronAPI.pathBasename(folderPath),
+          audioFiles,
+          subtitleFiles,
+          scriptFiles: nativeRes.scriptFiles || [],
+          imageFiles: nativeRes.imageFiles || [],
+        }
+      }
+    } catch (_) {}
+  }
+
   const result = await scanRecursive(folderPath, folderPath)
 
   result.audioFiles.sort((a, b) => naturalCompare(a.relativePath, b.relativePath))
@@ -377,21 +405,22 @@ export async function scanFolder(folderPath) {
   }
 }
 
-export function buildDirectoryTree(audioFiles, basePath) {
-  const root = { name: 'root', path: basePath, isDirectory: true, children: [], audioCount: 0 }
+export function buildDirectoryTree(audioFiles, basePath = '') {
+  const safeBasePath = typeof basePath === 'string' ? basePath : ''
+  const root = { name: 'root', path: safeBasePath, isDirectory: true, children: [], audioCount: 0 }
   
-  for (const audio of audioFiles) {
-    const relPath = audio.relativePath || audio.folder
-      ? (audio.folder ? `${audio.folder}/${audio.name}` : audio.name)
-      : audio.name
+  for (const audio of audioFiles || []) {
+    const relPath = audio.relativePath || (audio.folder ? `${audio.folder}/${audio.name}` : audio.name)
     const parts = relPath.split(/[\\/]/)
     let current = root
-    let currentPath = basePath
+    let currentPath = safeBasePath
     
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]
       if (!part) continue
-      currentPath = currentPath + (currentPath.endsWith('/') || currentPath.endsWith('\\') ? '' : '/') + part
+      currentPath = currentPath
+        ? currentPath + (currentPath.endsWith('/') || currentPath.endsWith('\\') ? '' : '/') + part
+        : part
       
       if (i === parts.length - 1) {
         current.children.push({

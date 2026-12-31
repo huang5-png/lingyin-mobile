@@ -151,6 +151,7 @@ const LightboxModal = memo(function LightboxModal({
             src={currentImage.url}
             alt={currentImage.name}
             className="lightbox-image"
+            decoding="async"
             style={{
               transform: `scale(${zoom}) rotate(${rotation}deg)`,
               transition: zoom === 1 ? 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
@@ -189,7 +190,7 @@ const LightboxModal = memo(function LightboxModal({
                   onClick={() => onSelectIndex?.(idx)}
                   title={img.name}
                 >
-                  <img src={img.url} alt="" loading="lazy" />
+                  <img src={img.url} alt="" loading="lazy" decoding="async" />
                 </div>
               ))}
             </div>

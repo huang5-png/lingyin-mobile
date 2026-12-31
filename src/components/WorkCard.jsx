@@ -156,13 +156,14 @@ const WorkCard = memo(function WorkCard({
     </div>
   )
 }, (prev, next) => {
+  const id = next.work.id
   return (
-    prev.work.id === next.work.id &&
-    prev.selectedWorkId === next.selectedWorkId &&
-    prev.favoriteIds === next.favoriteIds &&
+    prev.work.id === id &&
+    (prev.selectedWorkId === prev.work.id) === (next.selectedWorkId === id) &&
+    !!prev.favoriteIds?.has(prev.work.id) === !!next.favoriteIds?.has(id) &&
     prev.bulkMode === next.bulkMode &&
-    prev.selectedIds === next.selectedIds &&
-    prev.workProgressMap === next.workProgressMap &&
+    !!prev.selectedIds?.has(prev.work.id) === !!next.selectedIds?.has(id) &&
+    prev.workProgressMap?.[prev.work.id]?.percentage === next.workProgressMap?.[id]?.percentage &&
     prev.getTranslatedText === next.getTranslatedText &&
     prev.onSelectWork === next.onSelectWork &&
     prev.onToggleFavorite === next.onToggleFavorite &&
@@ -174,6 +175,9 @@ const WorkCard = memo(function WorkCard({
     prev.work.title === next.work.title &&
     prev.work.cover === next.work.cover &&
     prev.work.rating === next.work.rating &&
+    prev.work.circle === next.work.circle &&
+    prev.work.release === next.work.release &&
+    prev.work.createdAt === next.work.createdAt &&
     prev.work.cvs === next.work.cvs &&
     prev.work.tags === next.work.tags &&
     prev.work.folderName === next.work.folderName

@@ -7,10 +7,29 @@ export function computeChannelPeaks(channelDataList, peakCount = 4000) {
     const peaks = new Array(count).fill(0)
     const total = samples?.length || 0
     if (total === 0) return peaks
-    for (let i = 0; i < total; i++) {
-      const slot = Math.min(count - 1, Math.floor((i * count) / total))
-      const value = samples[i]
-      if (Math.abs(value) > Math.abs(peaks[slot])) peaks[slot] = value
+    if (total <= count) {
+      for (let i = 0; i < total; i++) {
+        const slot = Math.min(count - 1, Math.floor((i * count) / total))
+        const value = samples[i]
+        if (Math.abs(value) > Math.abs(peaks[slot])) peaks[slot] = value
+      }
+      return peaks
+    }
+    const step = total / count
+    for (let slot = 0; slot < count; slot++) {
+      const start = Math.floor(slot * step)
+      const end = slot === count - 1 ? total : Math.floor((slot + 1) * step)
+      let best = 0
+      let maxAbs = 0
+      for (let i = start; i < end; i++) {
+        const v = samples[i]
+        const abs = v < 0 ? -v : v
+        if (abs > maxAbs) {
+          maxAbs = abs
+          best = v
+        }
+      }
+      peaks[slot] = best
     }
     return peaks
   })

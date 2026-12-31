@@ -109,31 +109,12 @@ const PlaylistView = memo(function PlaylistView({ onPlayItem, onNavigateToWork, 
   const [importing, setImporting] = useState(false)
   const createInputRef = useRef(null)
   const renameInputRef = useRef(null)
+  const selectedIdRef = useRef(selectedId)
+  const selectedSmartIdRef = useRef(selectedSmartId)
+  selectedIdRef.current = selectedId
+  selectedSmartIdRef.current = selectedSmartId
 
   const isSmartSelected = !!selectedSmartId
-
-  const refresh = useCallback(async () => {
-    try {
-      const [playlistData, smartData] = await Promise.all([
-        window.electronAPI.playlistGetAll(),
-        window.electronAPI.smartPlaylistGetAll(),
-      ])
-      setPlaylists(playlistData || [])
-      setSmartPlaylists(smartData || [])
-      if (!selectedId && !selectedSmartId) {
-        if (smartData && smartData.length > 0) {
-          setSelectedSmartId(smartData[0].id)
-        } else if (playlistData && playlistData.length > 0) {
-          setSelectedId(playlistData[0].id)
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load playlists:', e)
-      onToast?.('加载播放列表失败：' + (e.message || ''), 'error')
-    } finally {
-      setLoading(false)
-    }
-  }, [selectedId, selectedSmartId, onToast])
 
   const loadSmartItems = useCallback(async (smartId) => {
     setLoadingSmart(true)
@@ -147,6 +128,31 @@ const PlaylistView = memo(function PlaylistView({ onPlayItem, onNavigateToWork, 
       setLoadingSmart(false)
     }
   }, [])
+
+  const refresh = useCallback(async () => {
+    try {
+      const [playlistData, smartData] = await Promise.all([
+        window.electronAPI.playlistGetAll(),
+        window.electronAPI.smartPlaylistGetAll ? window.electronAPI.smartPlaylistGetAll() : Promise.resolve([]),
+      ])
+      setPlaylists(playlistData || [])
+      setSmartPlaylists(smartData || [])
+      if (!selectedIdRef.current && !selectedSmartIdRef.current) {
+        if (smartData && smartData.length > 0) {
+          const firstSmartId = smartData[0].id
+          setSelectedSmartId(firstSmartId)
+          loadSmartItems(firstSmartId)
+        } else if (playlistData && playlistData.length > 0) {
+          setSelectedId(playlistData[0].id)
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load playlists:', e)
+      onToast?.('加载播放列表失败：' + (e.message || ''), 'error')
+    } finally {
+      setLoading(false)
+    }
+  }, [onToast, loadSmartItems])
 
   const handleSelectSmart = useCallback((smartId) => {
     setSelectedSmartId(smartId)
@@ -611,25 +617,6 @@ const PlaylistView = memo(function PlaylistView({ onPlayItem, onNavigateToWork, 
                   </button>
                 </div>
 
-                {showCreateInput && (
-                  <div className="playlist-create-input-row">
-                    <input
-                      ref={createInputRef}
-                      type="text"
-                      className="playlist-name-input"
-                      placeholder="播放列表名称"
-                      value={creatingName}
-                      onChange={(e) => setCreatingName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleCreate()
-                        else if (e.key === 'Escape') { setShowCreateInput(false); setCreatingName('') }
-                      }}
-                      onBlur={() => handleCreate()}
-                      maxLength={50}
-                    />
-                  </div>
-                )}
-
                 {playlists.length === 0 ? (
                   <div className="playlist-empty-mini">暂无自定义播放列表</div>
                 ) : (
@@ -723,7 +710,7 @@ const PlaylistView = memo(function PlaylistView({ onPlayItem, onNavigateToWork, 
                 {selectedPlaylist.isSmart ? (
                   <button
                     className="playlist-action-btn"
-                    onClick={() => handleSelectSmart(selectedPlaylist.id, true)}
+                    onClick={handleRefreshSmart}
                     disabled={loadingSmart}
                     title="刷新列表"
                   >

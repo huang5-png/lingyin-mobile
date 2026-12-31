@@ -16,11 +16,29 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            // 若存在 android/keystore.properties 或环境变量则使用正式发布证书；
+            // 否则默认回退 debug 证书以保持老版本 APK 直接覆盖升级兼容
+            def ksPropsFile = rootProject.file('keystore.properties')
+            def ksProps = new Properties()
+            if (ksPropsFile.exists()) {
+                ksPropsFile.withInputStream { ksProps.load(it) }
+            }
+            def storePath = ksProps.getProperty('storeFile') ?: System.getenv('LINGYIN_STORE_FILE')
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword ksProps.getProperty('storePassword') ?: System.getenv('LINGYIN_STORE_PASSWORD')
+                keyAlias ksProps.getProperty('keyAlias') ?: System.getenv('LINGYIN_KEY_ALIAS')
+                keyPassword ksProps.getProperty('keyPassword') ?: System.getenv('LINGYIN_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             // 发布构建：关闭 debuggable（Android 运行时优化 + Capacitor bridge 调试日志不再输出 + WebView 调试关闭）。
-            // 沿用 debug 签名（与原发布 APK 同一证书），保证老用户可直接覆盖安装、数据保留；保守起见暂不开启 R8 混淆。
-            signingConfig signingConfigs.debug
+            // 若配置了正式 keystore 则自动启用正式签名，否则沿用原覆盖升级兼容签名。
+            signingConfig signingConfigs.release.storeFile != null ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

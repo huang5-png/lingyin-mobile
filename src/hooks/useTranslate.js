@@ -171,9 +171,10 @@ export function useTranslate(showToast) {
             translated: cacheMap.get(cue.time) || undefined
           }))
         })
+        const cueByTime = new Map(currentCues.map(cue => [cue.time, cue]))
         cachedCues.forEach(c => {
           if (c.translated) {
-            const original = currentCues.find(cue => cue.time === c.time)
+            const original = cueByTime.get(c.time)
             if (original) {
               translateCacheRef.current.set(original.text, c.translated)
             }
@@ -193,14 +194,13 @@ export function useTranslate(showToast) {
       return
     }
 
+    const BATCH_SIZE = 10
     const cancelId = startTranslation()
     setTranslating(new Set(texts))
-    console.info(`[翻译] 开始翻译字幕: 共 ${texts.length} 条，每批 ${BATCH_SIZE} 条`)
-    showToast?.(`开始翻译 ${texts.length} 条字幕...`, 'info')
-
-    const BATCH_SIZE = 10
 
     try {
+      console.info(`[翻译] 开始翻译字幕: 共 ${texts.length} 条，每批 ${BATCH_SIZE} 条`)
+      showToast?.(`开始翻译 ${texts.length} 条字幕...`, 'info')
       const allResults = new Map()
       const total = texts.length
       let completed = 0

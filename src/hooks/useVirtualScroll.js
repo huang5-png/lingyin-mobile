@@ -47,14 +47,14 @@ export function useVirtualScroll({
   const offsetY = useMemo(() => startRow * itemHeight, [startRow, itemHeight])
 
   const handleScroll = useCallback((e) => {
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current)
-    }
+    const target = e.target
+    if (rafRef.current) return
     rafRef.current = requestAnimationFrame(() => {
-      setScrollTop(e.target.scrollTop)
       rafRef.current = null
+      const top = containerRef?.current ? containerRef.current.scrollTop : target.scrollTop
+      setScrollTop(top)
     })
-  }, [])
+  }, [containerRef])
 
   const measureViewport = useCallback(() => {
     if (containerRef?.current) {

@@ -1,24 +1,28 @@
 import { useEffect, useCallback, useRef } from 'react'
+import { Capacitor } from '@capacitor/core'
 
 export function useSystemIntegration({
   playerRef,
   settings,
   currentAudio,
+  playingWork,
   selectedWork,
   handlePrevAudio,
   handleNextAudio,
 }) {
-  // ===== 系统托盘集成 =====
+  const activeWork = playingWork || selectedWork
+  const isNativeMobile = typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform()
+
+  // ===== 系统托盘集成（仅桌面端有效，移动端跳过空转轮询）=====
   const isPlayingRef = useRef(false)
-  isPlayingRef.currentTitle = ''
+  const lastTrayTitleRef = useRef('')
 
   useEffect(() => {
+    if (isNativeMobile) return
     if (!window.electronAPI?.onTrayTogglePlay) return
 
     const cleanupToggle = window.electronAPI.onTrayTogglePlay(() => {
-      if (playerRef.current) {
-        playerRef.current.playPause?.()
-      }
+      playerRef.current?.playPause?.()
     })
 
     const cleanupPrev = window.electronAPI.onTrayPrevTrack(() => {
@@ -34,17 +38,18 @@ export function useSystemIntegration({
       cleanupPrev?.()
       cleanupNext?.()
     }
-  }, [handlePrevAudio, handleNextAudio])
+  }, [isNativeMobile, handlePrevAudio, handleNextAudio])
 
   useEffect(() => {
+    if (isNativeMobile) return
     if (!window.electronAPI?.trayUpdatePlayState) return
 
     const updateTrayState = () => {
       const isPlaying = playerRef.current?.isPlaying?.() || false
       const title = currentAudio?.name || ''
-      if (isPlaying !== isPlayingRef.current || title !== isPlayingRef.currentTitle) {
+      if (isPlaying !== isPlayingRef.current || title !== lastTrayTitleRef.current) {
         isPlayingRef.current = isPlaying
-        isPlayingRef.currentTitle = title
+        lastTrayTitleRef.current = title
         window.electronAPI.trayUpdatePlayState(isPlaying, title)
       }
     }
@@ -53,9 +58,9 @@ export function useSystemIntegration({
     updateTrayState()
 
     return () => clearInterval(timer)
-  }, [currentAudio])
+  }, [isNativeMobile, currentAudio])
 
-  // ===== 迷你播放器集成 =====
+  // ===== 迷你播放器集成（仅桌面端有效，移动端跳过 500ms 空转轮询）=====
   const miniPlayerStateRef = useRef({
     isPlaying: false,
     title: '',
@@ -66,12 +71,11 @@ export function useSystemIntegration({
   })
 
   useEffect(() => {
+    if (isNativeMobile) return
     if (!window.electronAPI?.onMiniPlayerTogglePlay) return
 
     const cleanupToggle = window.electronAPI.onMiniPlayerTogglePlay(() => {
-      if (playerRef.current) {
-        playerRef.current.playPause?.()
-      }
+      playerRef.current?.playPause?.()
     })
 
     const cleanupPrev = window.electronAPI.onMiniPlayerPrevTrack(() => {
@@ -87,18 +91,19 @@ export function useSystemIntegration({
       cleanupPrev?.()
       cleanupNext?.()
     }
-  }, [handlePrevAudio, handleNextAudio])
+  }, [isNativeMobile, handlePrevAudio, handleNextAudio])
 
   useEffect(() => {
+    if (isNativeMobile) return
     if (!window.electronAPI?.miniPlayerUpdateState) return
 
     const updateMiniPlayerState = () => {
       const isPlaying = playerRef.current?.isPlaying?.() || false
       const title = currentAudio?.name || ''
-      const cover = selectedWork?.cover || ''
+      const cover = activeWork?.cover || ''
       const currentTime = playerRef.current?.getCurrentTime?.() || 0
       const duration = playerRef.current?.getDuration?.() || 0
-      const workTitle = selectedWork?.title || ''
+      const workTitle = activeWork?.title || ''
 
       const prev = miniPlayerStateRef.current
       if (
@@ -125,9 +130,32 @@ export function useSystemIntegration({
     updateMiniPlayerState()
 
     return () => clearInterval(timer)
-  }, [currentAudio, selectedWork])
+  }, [isNativeMobile, currentAudio, activeWork])
 
-  // ===== 系统媒体集成 =====
+  // ===== Android 原生前台媒体服务 + 音频焦点联动 =====
+  const nativeMediaStateRef = useRef({
+    title: '',
+    artist: '',
+    album: '',
+    isPlaying: false,
+    hasAudio: false,
+  })
+
+  useEffect(() => {
+    if (!isNativeMobile || !window.electronAPI?.onNativeMediaAction) return
+    const unsub = window.electronAPI.onNativeMediaAction((payload) => {
+      const action = payload?.action
+      if (action === 'play') playerRef.current?.play?.()
+      else if (action === 'pause') playerRef.current?.pause?.()
+      else if (action === 'toggle') playerRef.current?.playPause?.()
+      else if (action === 'prev') handlePrevAudio?.()
+      else if (action === 'next') handleNextAudio?.()
+      else if (action === 'stop') playerRef.current?.pause?.()
+    })
+    return () => unsub?.()
+  }, [isNativeMobile, handlePrevAudio, handleNextAudio])
+
+  // ===== 系统媒体集成（MediaSession + 原生前台服务同步）=====
   const mediaSessionStateRef = useRef({
     title: '',
     artist: '',
@@ -139,29 +167,49 @@ export function useSystemIntegration({
   })
 
   const updateMediaSession = useCallback(() => {
-    if (!settings.enableMediaSession) return
-    if (typeof navigator === 'undefined' || !navigator.mediaSession) return
-
     const title = currentAudio?.name || ''
-    const artist = selectedWork?.circle || ''
-    const album = selectedWork?.title || ''
-    const artwork = selectedWork?.cover || ''
+    const artist = activeWork?.circle || ''
+    const album = activeWork?.title || activeWork?.folderName || ''
+    const artwork = activeWork?.cover || ''
     const isPlaying = playerRef.current?.isPlaying?.() || false
     const currentTime = playerRef.current?.getCurrentTime?.() || 0
     const duration = playerRef.current?.getDuration?.() || 0
 
-    const prev = mediaSessionStateRef.current
-    if (
-      title === prev.title &&
-      artist === prev.artist &&
-      album === prev.album &&
-      artwork === prev.artwork &&
-      isPlaying === prev.isPlaying &&
-      Math.abs(currentTime - prev.currentTime) < 1 &&
-      duration === prev.duration
-    ) {
-      return
+    // 同步到 Android 原生 ForegroundService（仅在核心播放状态/曲目变更时跨桥一次）
+    if (isNativeMobile && window.electronAPI?.nativeMediaUpdate) {
+      const prevNative = nativeMediaStateRef.current
+      const hasAudio = !!currentAudio
+      if (
+        prevNative.hasAudio !== hasAudio ||
+        prevNative.isPlaying !== isPlaying ||
+        prevNative.title !== title ||
+        prevNative.artist !== artist ||
+        prevNative.album !== album
+      ) {
+        nativeMediaStateRef.current = { title, artist, album, isPlaying, hasAudio }
+        window.electronAPI.nativeMediaUpdate({
+          active: hasAudio,
+          isPlaying,
+          title: title || '聆音',
+          artist: artist || album || '聆音',
+          album,
+        }).catch?.(() => {})
+      }
     }
+
+    if (!settings.enableMediaSession) return
+    if (typeof navigator === 'undefined' || !navigator.mediaSession) return
+
+    const prev = mediaSessionStateRef.current
+    const metaChanged =
+      title !== prev.title ||
+      artist !== prev.artist ||
+      album !== prev.album ||
+      artwork !== prev.artwork
+    const stateChanged = isPlaying !== prev.isPlaying
+    const posChanged = Math.abs(currentTime - prev.currentTime) >= 1 || duration !== prev.duration
+
+    if (!metaChanged && !stateChanged && !posChanged) return
 
     mediaSessionStateRef.current = {
       title,
@@ -175,42 +223,44 @@ export function useSystemIntegration({
 
     try {
       if ('mediaSession' in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: title || '聆音',
-          artist: artist || '未知社团',
-          album: album || '',
-          artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : [],
-        })
+        // 仅在曲目/封面元数据实际变化时才重建 MediaMetadata，避免每秒重复推送封面
+        if (metaChanged) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: title || '聆音',
+            artist: artist || '未知社团',
+            album: album || '',
+            artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : [],
+          })
+        }
 
-        navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
+        if (stateChanged || metaChanged) {
+          navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
+        }
 
-        if (duration > 0) {
+        if (duration > 0 && Number.isFinite(duration)) {
+          const safePos = Math.max(0, Math.min(currentTime, duration))
           navigator.mediaSession.setPositionState({
-            duration: duration,
+            duration,
             playbackRate: playerRef.current?.getPlaybackRate?.() || 1,
-            position: currentTime,
+            position: safePos,
           })
         }
       }
     } catch (e) {
       // 静默失败
     }
-  }, [currentAudio, selectedWork, settings.enableMediaSession])
+  }, [currentAudio, activeWork, settings.enableMediaSession, isNativeMobile])
 
   useEffect(() => {
     if (!settings.enableMediaSession) return
     if (typeof navigator === 'undefined' || !navigator.mediaSession) return
 
     const handlePlay = () => {
-      if (playerRef.current) {
-        playerRef.current.playPause?.()
-      }
+      playerRef.current?.play?.()
     }
 
     const handlePause = () => {
-      if (playerRef.current) {
-        playerRef.current.playPause?.()
-      }
+      playerRef.current?.pause?.()
     }
 
     const handleNextTrack = () => {
@@ -267,22 +317,21 @@ export function useSystemIntegration({
   }, [settings.enableMediaSession, handleNextAudio, handlePrevAudio])
 
   useEffect(() => {
-    if (!settings.enableMediaSession) return
+    if (!settings.enableMediaSession && !isNativeMobile) return
 
     const timer = setInterval(updateMediaSession, 1000)
     updateMediaSession()
 
     return () => clearInterval(timer)
-  }, [updateMediaSession, settings.enableMediaSession])
+  }, [updateMediaSession, settings.enableMediaSession, isNativeMobile])
 
-  // ===== 全局媒体快捷键监听 =====
+  // ===== 全局媒体快捷键监听（仅桌面端）=====
   useEffect(() => {
+    if (isNativeMobile) return
     if (!window.electronAPI?.onGlobalShortcutPlayPause) return
 
     const cleanupToggle = window.electronAPI.onGlobalShortcutPlayPause(() => {
-      if (playerRef.current) {
-        playerRef.current.playPause?.()
-      }
+      playerRef.current?.playPause?.()
     })
 
     const cleanupPrev = window.electronAPI.onGlobalShortcutPrevTrack(() => {
@@ -294,9 +343,7 @@ export function useSystemIntegration({
     })
 
     const cleanupStop = window.electronAPI.onGlobalShortcutStop(() => {
-      if (playerRef.current) {
-        playerRef.current.pause?.()
-      }
+      playerRef.current?.pause?.()
     })
 
     return () => {
@@ -305,12 +352,13 @@ export function useSystemIntegration({
       cleanupNext?.()
       cleanupStop?.()
     }
-  }, [handlePrevAudio, handleNextAudio])
+  }, [isNativeMobile, handlePrevAudio, handleNextAudio])
 
-  // ===== 曲目切换系统通知 =====
+  // ===== 曲目切换系统通知（仅桌面端）=====
   const lastNotifiedAudioRef = useRef('')
 
   useEffect(() => {
+    if (isNativeMobile) return
     if (!settings.trackChangeNotification) return
     if (!window.electronAPI?.notificationShow) return
     if (!currentAudio) return
@@ -326,11 +374,11 @@ export function useSystemIntegration({
     try {
       window.electronAPI.notificationShow({
         title: currentAudio.name || '正在播放',
-        body: selectedWork?.title || selectedWork?.folderName || '',
-        icon: selectedWork?.cover || '',
+        body: activeWork?.title || activeWork?.folderName || '',
+        icon: activeWork?.cover || '',
       })
     } catch (e) {
       // 静默失败
     }
-  }, [currentAudio, selectedWork, settings.trackChangeNotification])
+  }, [isNativeMobile, currentAudio, activeWork, settings.trackChangeNotification])
 }

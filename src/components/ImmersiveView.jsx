@@ -3,9 +3,95 @@ import { findCurrentCue, formatTime } from '../utils/subtitleParser'
 import { PLAYBACK_RATES } from '../utils/playback'
 import { throttle } from '../utils/throttle'
 import TrackVariantCapsule from './TrackVariantCapsule'
-import { usePlaybackTime } from '../hooks/usePlaybackTime'
+import { usePlaybackTime, usePlaybackSelector, getPlaybackTime } from '../hooks/usePlaybackTime'
 import { ScriptIcon, CloseIcon } from './Icons'
 import './ImmersiveView.css'
+
+// 独立订阅播放时钟的进度条与时间子组件：高频 tick 只重渲染这一个轻量节点，不波及整页歌词与控件
+const ImmersiveProgressSection = memo(function ImmersiveProgressSection({ duration, progressRef, onProgressClick }) {
+  const currentTime = usePlaybackTime()
+  const ratio = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0
+  return (
+    <>
+      <div
+        className="immersive-progress-bar"
+        ref={progressRef}
+        onClick={onProgressClick}
+      >
+        <div className="immersive-progress-bg" />
+        <div
+          className="immersive-progress-fill"
+          style={{ transform: `scaleX(${ratio})` }}
+        />
+        <div
+          className="immersive-progress-thumb"
+          style={{ left: `${ratio * 100}%` }}
+        />
+      </div>
+
+      <div className="immersive-time-row">
+        <span className="immersive-time">{formatTime(currentTime)}</span>
+        <span className="immersive-time-divider">/</span>
+        <span className="immersive-time immersive-time-total">{formatTime(duration)}</span>
+      </div>
+    </>
+  )
+})
+
+// 独立订阅“当前高亮句索引”的歌词区：仅在切句时重渲染（每 3~8 秒一次），平时 0 重渲染
+const ImmersiveLyricsPanel = memo(function ImmersiveLyricsPanel({ currentCues, hasTranslation, onCueClick }) {
+  const immersiveLyricRef = useRef(null)
+  const currentCueIndex = usePlaybackSelector((t) => findCurrentCue(currentCues, t))
+
+  const scrollToActiveCue = useCallback(() => {
+    const activeEl = immersiveLyricRef.current?.querySelector('.immersive-lyric-line.active')
+    if (activeEl && immersiveLyricRef.current) {
+      const container = immersiveLyricRef.current
+      const offsetTop = activeEl.offsetTop - container.offsetTop
+      const targetScroll = offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2
+      container.scrollTo({
+        top: targetScroll,
+        behavior: 'smooth',
+      })
+    }
+  }, [])
+
+  const throttledScrollRef = useRef(null)
+  if (!throttledScrollRef.current) {
+    throttledScrollRef.current = throttle(scrollToActiveCue, 100)
+  }
+
+  useEffect(() => {
+    throttledScrollRef.current()
+  }, [currentCueIndex])
+
+  if (!currentCues || currentCues.length === 0) return null
+
+  return (
+    <div className="immersive-lyrics-container" ref={immersiveLyricRef}>
+      <div className="immersive-lyrics-inner">
+        {currentCues.map((cue, idx) => (
+          <div
+            key={idx}
+            className={`immersive-lyric-line ${idx === currentCueIndex ? 'active' : ''}`}
+            onClick={() => onCueClick(cue.time)}
+          >
+            {cue.text.split('\n').map((line, lineIdx) => (
+              <div key={lineIdx}>{line}</div>
+            ))}
+            {hasTranslation && cue.translated && (
+              <div className="immersive-lyric-translated">
+                {cue.translated.split('\n').map((line, lineIdx) => (
+                  <div key={lineIdx}>{line}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+})
 
 const ImmersiveView = memo(function ImmersiveView({
   work,
@@ -39,10 +125,6 @@ const ImmersiveView = memo(function ImmersiveView({
   onHotSwapVariant = null,
   onOpenVariantCompare = null,
 }) {
-  // 沉浸页歌词高亮/时间显示直接订阅播放时钟：更新频率与旧版（由 App 逐 tick 传 prop）一致，
-  // 但不再连带 App、侧栏、作品详情等无关树重渲染。
-  const currentTime = usePlaybackTime()
-  const immersiveLyricRef = useRef(null)
   const seekThrottleRef = useRef(null)
   const teleprompterScrollRef = useRef(null)
   const activeTeleprompterRef = useRef(null)
@@ -52,12 +134,18 @@ const ImmersiveView = memo(function ImmersiveView({
   const [showVolumeSlider, setShowVolumeSlider] = useState(false)
   const [showRateMenu, setShowRateMenu] = useState(false)
   const [volume, setVolume] = useState(0.8)
-  const [audioElement, setAudioElement] = useState(null)
   const [abState, setAbState] = useState({ a: null, b: null, enabled: false })
   const [galleryIndex, setGalleryIndex] = useState(0)
+  const [coverLoadError, setCoverLoadError] = useState(false)
   const [isGallerySlideshow, setIsGallerySlideshow] = useState(false)
   const [showGalleryDrawer, setShowGalleryDrawer] = useState(false)
   const progressRef = useRef(null)
+
+  // 切换作品或画集数量变化时重置画廊索引，防止越界
+  useEffect(() => {
+    setGalleryIndex(0)
+    setCoverLoadError(false)
+  }, [work?.id, galleryImages.length])
 
   // 幻灯片定时轮播
   useEffect(() => {
@@ -68,47 +156,18 @@ const ImmersiveView = memo(function ImmersiveView({
     return () => clearInterval(timer)
   }, [isGallerySlideshow, galleryImages.length])
 
-  const activeCoverUrl = (galleryImages && galleryImages[galleryIndex]?.url) || work?.cover
+  const safeGalleryIdx = galleryImages.length > 0 ? Math.min(galleryIndex, galleryImages.length - 1) : 0
+  const activeCoverUrl = (galleryImages && galleryImages[safeGalleryIdx]?.url) || work?.cover
+
+  useEffect(() => {
+    setCoverLoadError(false)
+  }, [activeCoverUrl])
 
   if (!seekThrottleRef.current) {
     seekThrottleRef.current = throttle((time) => {
       playerRef.current?.seekTo(time)
     }, 150)
   }
-
-  const currentCueIndex = useMemo(() => {
-    return findCurrentCue(currentCues, currentTime)
-  }, [currentCues, currentTime])
-
-  const immersiveLyricCues = useMemo(() => {
-    return currentCues.map((cue, idx) => ({
-      ...cue,
-      realIndex: idx,
-      isActive: idx === currentCueIndex,
-    }))
-  }, [currentCues, currentCueIndex])
-
-  const scrollToActiveCue = useCallback(() => {
-    const activeEl = immersiveLyricRef.current?.querySelector(`.immersive-lyric-line.active`)
-    if (activeEl && immersiveLyricRef.current) {
-      const container = immersiveLyricRef.current
-      const offsetTop = activeEl.offsetTop - container.offsetTop
-      const targetScroll = offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2
-      container.scrollTo({
-        top: targetScroll,
-        behavior: 'smooth',
-      })
-    }
-  }, [])
-
-  const throttledScrollRef = useRef(null)
-  if (!throttledScrollRef.current) {
-    throttledScrollRef.current = throttle(scrollToActiveCue, 100)
-  }
-
-  useEffect(() => {
-    throttledScrollRef.current()
-  }, [currentCueIndex])
 
   const handleCueClick = useCallback((time) => {
     seekThrottleRef.current(time)
@@ -139,10 +198,6 @@ const ImmersiveView = memo(function ImmersiveView({
     if (playerRef.current) {
       setVolume(playerRef.current.getVolume?.() || 0.8)
       setAbState(playerRef.current.getAbLoop?.() || { a: null, b: null, enabled: false })
-      const audio = playerRef.current.getAudioElement?.()
-      if (audio) {
-        setAudioElement(audio)
-      }
     }
   }, [playerRef, isPlaying])
 
@@ -207,10 +262,12 @@ const ImmersiveView = memo(function ImmersiveView({
 
   const handleAddBookmark = useCallback(() => {
     if (onAddBookmark) {
-      onAddBookmark()
+      const liveTime = playerRef.current?.getCurrentTime?.()
+      const t = Number.isFinite(liveTime) ? liveTime : getPlaybackTime()
+      onAddBookmark(t)
     }
     resetHideTimer()
-  }, [onAddBookmark, resetHideTimer])
+  }, [onAddBookmark, playerRef, resetHideTimer])
 
   // A-B 循环：交由播放器统一实现，这里只负责触发与同步展示状态
   const handleCycleAbLoop = useCallback(() => {
@@ -249,8 +306,6 @@ const ImmersiveView = memo(function ImmersiveView({
     ? `0 0 ${styleSettings.shadowBlur + 2}px rgba(0,0,0,0.8), 0 2px ${styleSettings.shadowBlur + 6}px rgba(0,0,0,0.6), 0 0 ${styleSettings.shadowBlur * 2}px rgba(201, 100, 66, 0.3)`
     : 'none'
 
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0
-
   if (!work) return null
 
   return (
@@ -258,6 +313,7 @@ const ImmersiveView = memo(function ImmersiveView({
       className="immersive-overlay"
       onMouseMove={resetHideTimer}
       onMouseDown={resetHideTimer}
+      onTouchStart={resetHideTimer}
       style={{
         '--immersive-lyric-font-size': `${styleSettings.fontSize}px`,
         '--immersive-lyric-active-font-size': `${styleSettings.activeFontSize}px`,
@@ -318,68 +374,34 @@ const ImmersiveView = memo(function ImmersiveView({
       {/* 左右分栏：封面在左、字幕在右 */}
       <div className="immersive-layout">
         <div className="immersive-cover-wrapper">
-          <img
-            src={activeCoverUrl}
-            alt=""
-            className="immersive-cover"
-            onError={(e) => {
-              e.target.style.display = 'none'
-            }}
-          />
+          {activeCoverUrl && !coverLoadError && (
+            <img
+              src={activeCoverUrl}
+              alt=""
+              className="immersive-cover"
+              decoding="async"
+              onError={() => setCoverLoadError(true)}
+            />
+          )}
         </div>
 
         <div className="immersive-lyrics-panel">
-          {immersiveLyricCues.length > 0 && (
-            <div className="immersive-lyrics-container" ref={immersiveLyricRef}>
-              <div className="immersive-lyrics-inner">
-                {immersiveLyricCues.map((cue) => (
-                  <div
-                    key={cue.realIndex}
-                    className={`immersive-lyric-line ${cue.isActive ? 'active' : ''}`}
-                    onClick={() => handleCueClick(cue.time)}
-                  >
-                    {cue.text.split('\n').map((line, lineIdx) => (
-                      <div key={lineIdx}>{line}</div>
-                    ))}
-                    {hasTranslation && cue.translated && (
-                      <div className="immersive-lyric-translated">
-                        {cue.translated.split('\n').map((line, lineIdx) => (
-                          <div key={lineIdx}>{line}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <ImmersiveLyricsPanel
+            currentCues={currentCues}
+            hasTranslation={hasTranslation}
+            onCueClick={handleCueClick}
+          />
         </div>
       </div>
 
       <div className={`immersive-bottom ${showControls ? 'controls-visible' : ''}`}>
         <div className="immersive-bottom-inner">
           <div className={`immersive-controls ${showControls ? 'visible' : 'hidden'}`}>
-            <div
-              className="immersive-progress-bar"
-              ref={progressRef}
-              onClick={handleProgressClick}
-            >
-              <div className="immersive-progress-bg" />
-              <div
-                className="immersive-progress-fill"
-                style={{ width: `${progressPercent}%` }}
-              />
-              <div
-                className="immersive-progress-thumb"
-                style={{ left: `${progressPercent}%` }}
-              />
-            </div>
-
-            <div className="immersive-time-row">
-              <span className="immersive-time">{formatTime(currentTime)}</span>
-              <span className="immersive-time-divider">/</span>
-              <span className="immersive-time immersive-time-total">{formatTime(duration)}</span>
-            </div>
+            <ImmersiveProgressSection
+              duration={duration}
+              progressRef={progressRef}
+              onProgressClick={handleProgressClick}
+            />
 
             <div className="immersive-controls-single-row">
               <div className="immersive-volume-wrapper">
@@ -575,7 +597,7 @@ const ImmersiveView = memo(function ImmersiveView({
                   onClick={() => setGalleryIndex(idx)}
                   title={img.name}
                 >
-                  <img src={img.url} alt="" loading="lazy" />
+                  <img src={img.url} alt="" loading="lazy" decoding="async" />
                 </div>
               ))}
             </div>

@@ -57,8 +57,16 @@ export function flushLogs() {
   } catch (_) {}
 }
 
+function sanitizeSensitiveText(text) {
+  if (!text) return text
+  return String(text)
+    .replace(/("aiTranslateApiKey"\s*:\s*")[^"]*(")/gi, '$1***REDACTED***$2')
+    .replace(/(token=)[^&\s"']+/gi, '$1***REDACTED***')
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]+/gi, '$1***REDACTED***')
+}
+
 export function addLog(level, message) {
-  const line = `[${localTs()}] [${level}] ${clamp(message, 2200)}`
+  const line = `[${localTs()}] [${level}] ${clamp(sanitizeSensitiveText(message), 2200)}`
   logs.push(line)
   if (logs.length > MAX_LINES) logs.splice(0, logs.length - MAX_LINES)
   scheduleFlush()
@@ -190,7 +198,8 @@ async function buildHeaderLines() {
   } catch (_) {}
   try {
     const info = await Native.getInfo()
-    out.push(`原生信息: ${JSON.stringify(info)}`)
+    const safeInfo = info ? { ...info, token: info.token ? '***REDACTED***' : '' } : info
+    out.push(`原生信息: ${JSON.stringify(safeInfo)}`)
   } catch (e) { out.push(`原生信息获取失败: ${fmtArg(e)}`) }
   try {
     const diag = await Native.networkDiag()
@@ -212,7 +221,7 @@ async function buildHeaderLines() {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
       if (/lingyin-db|settings|volume|theme|play/i.test(k || '')) {
-        const v = localStorage.getItem(k)
+        const v = sanitizeSensitiveText(localStorage.getItem(k) || '')
         keys.push(`${k}=${v && v.length > 260 ? v.slice(0, 260) + '…' : v}`)
       }
     }

@@ -60,19 +60,22 @@ export function analyzeSeiyuuProfile(cvName, allWorks = [], progressHistory = []
     }
   })
 
-  // 2. 统计累计聆听陪伴时长（从 progressHistory）
+  // 2. 统计累计聆听陪伴时长（从 progressHistory，兼容 db.appendHistory 的 cvs/seconds 与旧版 vas/duration）
   let totalListeningSeconds = 0
   if (Array.isArray(progressHistory)) {
+    const lowerName = cleanName.toLowerCase()
     progressHistory.forEach((h) => {
       if (!h) return
       let isMatch = false
-      if (h.vas && Array.isArray(h.vas)) {
-        isMatch = h.vas.some((va) => va && va.toLowerCase().includes(cleanName.toLowerCase()))
+      const cvList = Array.isArray(h.cvs) && h.cvs.length > 0 ? h.cvs : (Array.isArray(h.vas) ? h.vas : null)
+      if (cvList) {
+        isMatch = cvList.some((va) => va && va.toLowerCase().includes(lowerName))
       } else if (h.workId && workIdsSet.has(h.workId)) {
         isMatch = true
       }
       if (isMatch) {
-        totalListeningSeconds += (Number(h.duration) || 0)
+        const secs = h.seconds !== undefined ? Number(h.seconds) : Number(h.duration)
+        totalListeningSeconds += (Number.isFinite(secs) && secs > 0 ? secs : 0)
       }
     })
   }

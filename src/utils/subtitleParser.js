@@ -59,6 +59,14 @@ function parseLRC(text) {
   return result.sort((a, b) => a.time - b.time)
 }
 
+function parseTimestampParts(hStr, mStr, sStr, msStr) {
+  const hours = hStr ? parseInt(hStr, 10) : 0
+  const minutes = parseInt(mStr, 10)
+  const seconds = parseInt(sStr, 10)
+  const millis = parseInt(msStr.padEnd(3, '0').slice(0, 3), 10)
+  return hours * 3600 + minutes * 60 + seconds + millis / 1000
+}
+
 function parseSRT(text) {
   const blocks = text.trim().split(/\r?\n\r?\n/)
   const result = []
@@ -70,20 +78,14 @@ function parseSRT(text) {
     const timeLine = lines.find((l) => l.includes('-->'))
     if (!timeLine) continue
 
-    const timeMatch = timeLine.match(/(\d{2}):(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[.,](\d{3})/)
+    // 兼容标准 HH:MM:SS.mmm / H:MM:SS,mmm 以及 WebVTT 省略小时的 MM:SS.mmm
+    const timeMatch = timeLine.match(
+      /(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{2,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{2,3})/,
+    )
     if (!timeMatch) continue
 
-    const startTime =
-      parseInt(timeMatch[1], 10) * 3600 +
-      parseInt(timeMatch[2], 10) * 60 +
-      parseInt(timeMatch[3], 10) +
-      parseInt(timeMatch[4], 10) / 1000
-
-    const endTime =
-      parseInt(timeMatch[5], 10) * 3600 +
-      parseInt(timeMatch[6], 10) * 60 +
-      parseInt(timeMatch[7], 10) +
-      parseInt(timeMatch[8], 10) / 1000
+    const startTime = parseTimestampParts(timeMatch[1], timeMatch[2], timeMatch[3], timeMatch[4])
+    const endTime = parseTimestampParts(timeMatch[5], timeMatch[6], timeMatch[7], timeMatch[8])
 
     const timeLineIdx = lines.indexOf(timeLine)
     const contentLines = lines.slice(timeLineIdx + 1)

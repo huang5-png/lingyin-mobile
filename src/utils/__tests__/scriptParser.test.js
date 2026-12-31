@@ -108,5 +108,18 @@ describe('scriptParser', () => {
       const cues = [{ start: 5, end: 15, text: 'いい夢を' }]
       expect(findActiveScriptLine(10, lines, cues)).toBe(0)
     })
+
+    it('兼容 subtitleParser 产出的 time / endTime 字段格式', () => {
+      const lines = [
+        { id: '1', text: 'おやすみなさい、いい夢を' },
+        { id: '2', text: '耳かきの心地いい音に包まれて' },
+      ]
+      const cues = [
+        { time: 5, endTime: 12, text: 'いい夢を' },
+        { time: 14, text: '耳かきの心地いい音' },
+      ]
+      expect(findActiveScriptLine(8, lines, cues)).toBe(0)
+      expect(findActiveScriptLine(16, lines, cues)).toBe(1)
+    })
   })
 })

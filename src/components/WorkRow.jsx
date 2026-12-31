@@ -127,13 +127,14 @@ const WorkRow = memo(function WorkRow({
     </div>
   )
 }, (prev, next) => {
+  const id = next.work.id
   return (
-    prev.work.id === next.work.id &&
-    prev.selectedWorkId === next.selectedWorkId &&
-    prev.favoriteIds === next.favoriteIds &&
+    prev.work.id === id &&
+    (prev.selectedWorkId === prev.work.id) === (next.selectedWorkId === id) &&
+    !!prev.favoriteIds?.has(prev.work.id) === !!next.favoriteIds?.has(id) &&
     prev.bulkMode === next.bulkMode &&
-    prev.selectedIds === next.selectedIds &&
-    prev.workProgressMap === next.workProgressMap &&
+    !!prev.selectedIds?.has(prev.work.id) === !!next.selectedIds?.has(id) &&
+    prev.workProgressMap?.[prev.work.id]?.percentage === next.workProgressMap?.[id]?.percentage &&
     prev.getTranslatedText === next.getTranslatedText &&
     prev.onSelectWork === next.onSelectWork &&
     prev.onToggleFavorite === next.onToggleFavorite &&

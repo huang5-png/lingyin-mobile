@@ -1,7 +1,6 @@
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
-import MiniPlayer from './components/MiniPlayer.jsx'
 import './styles/global.css'
 import './styles/tokens.css'
 import './styles/ui-refine.css'
@@ -11,6 +10,8 @@ import './styles/mobile-refine.css'
 import { installMobileBridge } from './bridge/mobileAPI'
 import { installLogger } from './bridge/logger'
 
+// MiniPlayer 仅桌面迷你浮窗（#mini）使用：改为按需动态加载，避免其 MiniPlayer.css 污染主应用的 body/#root 样式
+const MiniPlayer = lazy(() => import('./components/MiniPlayer.jsx'))
 const isMiniMode = window.location.hash.includes('mini')
 
 function showFatal(error) {
@@ -32,7 +33,13 @@ async function boot() {
     await installMobileBridge()
     ReactDOM.createRoot(document.getElementById('root')).render(
       <React.StrictMode>
-        {isMiniMode ? <MiniPlayer /> : <App />}
+        {isMiniMode ? (
+          <Suspense fallback={null}>
+            <MiniPlayer />
+          </Suspense>
+        ) : (
+          <App />
+        )}
       </React.StrictMode>,
     )
   } catch (e) {

@@ -75,20 +75,30 @@ function Sidebar({
   const [progressLoading, setProgressLoading] = useState(false)
   const listRef = useRef(null)
   const scrollRestoreTimerRef = useRef(null)
+  const scrollSaveTimerRef = useRef(null)
+  const lastScrollTopRef = useRef(0)
   const scrollPositionSavedRef = useRef(false)
+
+  // 点击外部关闭批量分组下拉菜单（修复原先 ref 100ms 自毁导致无法点选的 Bug）
+  useEffect(() => {
+    if (!workGroupMenu) return
+    const closeMenu = () => setWorkGroupMenu(null)
+    document.addEventListener('click', closeMenu)
+    return () => document.removeEventListener('click', closeMenu)
+  }, [workGroupMenu])
 
   const loadWorkProgress = useCallback(async (isSilent = false) => {
     if (!works || works.length === 0) {
-      setWorkProgressMap({})
+      setWorkProgressMap((prev) => (Object.keys(prev).length === 0 ? prev : {}))
       return
     }
     if (!isSilent) {
       setProgressLoading(true)
     }
     try {
+      let nextMap = {}
       if (window.electronAPI?.dbGetAllWorksProgress) {
-        const allProgress = await window.electronAPI.dbGetAllWorksProgress()
-        setWorkProgressMap(allProgress || {})
+        nextMap = (await window.electronAPI.dbGetAllWorksProgress()) || {}
       } else {
         const progressEntries = await Promise.all(
           works.map(async (work) => {
@@ -101,14 +111,31 @@ function Sidebar({
             }
           })
         )
-        const map = {}
         for (const entry of progressEntries) {
           if (entry.progress) {
-            map[entry.id] = entry.progress
+            nextMap[entry.id] = entry.progress
           }
         }
-        setWorkProgressMap(map)
       }
+      // 浅比较：仅当存在实际进度变化时才替换引用，避免每 15s 轮询触发全列表重渲染
+      setWorkProgressMap((prev) => {
+        const prevKeys = Object.keys(prev)
+        const nextKeys = Object.keys(nextMap)
+        if (prevKeys.length === nextKeys.length) {
+          let unchanged = true
+          for (let i = 0; i < nextKeys.length; i++) {
+            const k = nextKeys[i]
+            const a = prev[k]
+            const b = nextMap[k]
+            if (!a || !b || a.percentage !== b.percentage || a.totalPlayed !== b.totalPlayed) {
+              unchanged = false
+              break
+            }
+          }
+          if (unchanged) return prev
+        }
+        return nextMap
+      })
     } catch (e) {
       console.error('Failed to load work progress:', e)
     } finally {
@@ -190,6 +217,8 @@ function Sidebar({
 
   const getColumnCount = useCallback((containerWidth) => {
     const width = containerWidth || (listRef.current ? listRef.current.clientWidth : 0) - 32
+    // 手机竖屏保持 2 列网格，与 adaptive.css / mobile-refine.css 视觉一致
+    if (width > 0 && width <= 560) return 2
     const minColWidth = 180
     const gap = 16
     const cols = Math.max(1, Math.floor((width + gap) / (minColWidth + gap)))
@@ -200,7 +229,7 @@ function Sidebar({
 
   const scrollViewKey = isFavoritesView ? 'favorites' : 'library'
 
-  const saveScrollPosition = useCallback((scrollTop) => {
+  const flushScrollPosition = useCallback((scrollTop) => {
     try {
       const saved = JSON.parse(localStorage.getItem(SCROLL_POSITION_KEY) || '{}')
       saved[scrollViewKey] = scrollTop
@@ -208,6 +237,26 @@ function Sidebar({
     } catch (e) {
     }
   }, [scrollViewKey])
+
+  // 滚动位置防抖保存（250ms），避免 onScroll 每帧同步读写 localStorage 阻塞滑动
+  const saveScrollPosition = useCallback((scrollTop) => {
+    lastScrollTopRef.current = scrollTop
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current)
+    scrollSaveTimerRef.current = setTimeout(() => {
+      scrollSaveTimerRef.current = null
+      flushScrollPosition(lastScrollTopRef.current)
+    }, 250)
+  }, [flushScrollPosition])
+
+  useEffect(() => {
+    return () => {
+      if (scrollSaveTimerRef.current) {
+        clearTimeout(scrollSaveTimerRef.current)
+        scrollSaveTimerRef.current = null
+        flushScrollPosition(lastScrollTopRef.current)
+      }
+    }
+  }, [flushScrollPosition])
 
   const restoreScrollPosition = useCallback(() => {
     if (!listRef.current || scrollPositionSavedRef.current) return
@@ -259,7 +308,7 @@ function Sidebar({
         clearTimeout(scrollRestoreTimerRef.current)
       }
     }
-  }, [restoreScrollPosition, filteredWorks.length, viewMode])
+  }, [restoreScrollPosition, viewMode])
 
   const visibleWorks = useMemo(() => {
     if (!useVirtual) return filteredWorks
@@ -729,11 +778,7 @@ function Sidebar({
                     </svg>
                   </button>
                   {workGroupMenu === 'bulk' && (
-                    <div className="group-menu-dropdown" ref={(el) => {
-                      if (el && !el.contains(document.activeElement)) {
-                        setTimeout(() => setWorkGroupMenu(null), 100)
-                      }
-                    }}>
+                    <div className="group-menu-dropdown" onClick={(e) => e.stopPropagation()}>
                       <div
                         className="group-menu-item"
                         onClick={() => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, memo, useCallback } from 'react'
 import { findCurrentCue, formatTime } from '../utils/subtitleParser'
+import { usePlaybackTime } from '../hooks/usePlaybackTime'
 import SubtitleSelector from './SubtitleSelector'
 import './LyricView.css'
 import { throttle } from '../utils/throttle'
@@ -51,13 +52,19 @@ const LyricView = memo(function LyricView({
     shadowBlur: subtitleShadowBlur || 2,
   }
 
-  const adjustedTime = currentTime + localSettings.timeOffset
+  const livePlaybackTime = usePlaybackTime()
+  const effectiveTime = typeof currentTime === 'number' && Number.isFinite(currentTime) ? currentTime : livePlaybackTime
+  const adjustedTime = effectiveTime + localSettings.timeOffset
   const currentIndex = findCurrentCue(cues, adjustedTime)
 
-  // 节流滚动函数
+  // 用 ref 持有最新 currentIndex，彻底修复节流函数闭包陈旧导致永不自动滚动的 Bug
+  const currentIndexRef = useRef(currentIndex)
+  currentIndexRef.current = currentIndex
+
   const scrollToActiveLine = useCallback(() => {
-    if (currentIndex < 0 || !containerRef.current) return
-    const activeEl = containerRef.current.querySelector(`[data-idx="${currentIndex}"]`)
+    const idx = currentIndexRef.current
+    if (idx < 0 || !containerRef.current) return
+    const activeEl = containerRef.current.querySelector(`[data-idx="${idx}"]`)
     if (activeEl) {
       const container = containerRef.current
       const offsetTop = activeEl.offsetTop - container.offsetTop
@@ -67,7 +74,7 @@ const LyricView = memo(function LyricView({
         behavior: 'smooth',
       })
     }
-  }, [currentIndex])
+  }, [])
 
   const throttledScrollRef = useRef(null)
   if (!throttledScrollRef.current) {
@@ -106,7 +113,7 @@ const LyricView = memo(function LyricView({
           hasTranslation={hasTranslation}
         />
         <div className="empty-subtitle-content">
-              <img src={`${import.meta.env.BASE_URL}subtitle-illustration.png`} alt="" className="subtitle-illustration" />
+              <img src={`${import.meta.env.BASE_URL}subtitle-illustration.webp`} alt="" className="subtitle-illustration" decoding="async" />
           <p>暂无字幕</p>
           <p className="hint">点击上方选择器添加字幕文件</p>
         </div>

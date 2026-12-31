@@ -29,11 +29,15 @@ class ErrorBoundary extends React.Component {
       error?.stack || '无堆栈信息',
     ].join('\n')
 
-    navigator.clipboard.writeText(errorText).then(() => {
-      alert('错误信息已复制到剪贴板')
-    }).catch(() => {
-      alert('复制失败，请手动选择错误信息')
-    })
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(errorText).then(() => {
+        alert('错误信息已复制到剪贴板')
+      }).catch(() => {
+        alert('复制失败，请手动选择错误信息')
+      })
+    } else {
+      alert('当前环境不支持自动复制，请手动选择错误信息')
+    }
   }
 
   render() {

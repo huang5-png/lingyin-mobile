@@ -109,6 +109,7 @@ export function useAppSettings({ playerRef, setShowLyric, showToast }) {
   // 设置的唯一写入点：同步内存状态、数据库（权威）与 localStorage（缓存），并触发相关副作用
   const commitSettings = useCallback(
     (next) => {
+      const prev = settingsRef.current
       hasLocalMutationRef.current = true
       settingsRef.current = next
       setSettings(next)
@@ -118,13 +119,18 @@ export function useAppSettings({ playerRef, setShowLyric, showToast }) {
       } catch (e) {
         console.error('Failed to save settings to db:', e)
       }
-      if (next.showLyric !== undefined) {
+      if (next.showLyric !== undefined && next.showLyric !== prev?.showLyric) {
         setLocalShowLyric(next.showLyric)
         if (setShowLyric) {
           setShowLyric(next.showLyric)
         }
       }
-      if (next.defaultVolume !== undefined && playerRef?.current) {
+      // 仅当默认音量实际被改动时同步播放器音量，避免切换倍速/排序/视图时强制把当前音量弹回 defaultVolume
+      if (
+        next.defaultVolume !== undefined &&
+        next.defaultVolume !== prev?.defaultVolume &&
+        playerRef?.current
+      ) {
         playerRef.current.setVolume?.(next.defaultVolume / 100)
       }
     },

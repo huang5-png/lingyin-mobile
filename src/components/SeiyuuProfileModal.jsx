@@ -136,7 +136,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
                     title={`点击切换到作品：${work.title || work.folderName}`}
                   >
                     {work.cover ? (
-                      <img src={work.cover} alt="cover" className="work-mini-thumb" />
+                      <img src={work.cover} alt="cover" className="work-mini-thumb" loading="lazy" decoding="async" />
                     ) : (
                       <div className="work-mini-thumb-fallback"><MicIcon size={16} /></div>
                     )}

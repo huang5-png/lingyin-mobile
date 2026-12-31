@@ -21,17 +21,21 @@ function flattenTracks(tracks, parentPath = '') {
   }
   
   for (const node of trackList) {
-    if (node.type === 'audio') {
+    if (!node) continue
+    if (node.type === 'folder' && node.children) {
+      const subPath = parentPath ? `${parentPath}/${node.title}` : node.title
+      result.push(...flattenTracks(node.children, subPath))
+    } else if (node.type === 'audio' || node.type === 'image' || node.type === 'text' || node.type === 'other') {
+      const url = node.mediaDownloadUrl || node.mediaStreamUrl || ''
+      if (!url) continue
       result.push({
         title: node.title,
-        url: node.mediaDownloadUrl || node.mediaStreamUrl,
+        url,
+        type: node.type,
         duration: node.duration,
         size: node.size,
         path: parentPath,
       })
-    } else if (node.type === 'folder' && node.children) {
-      const subPath = parentPath ? `${parentPath}/${node.title}` : node.title
-      result.push(...flattenTracks(node.children, subPath))
     }
   }
   return result
@@ -57,6 +61,7 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
   const [groups, setGroups] = useState([])
   const [selected, setSelected] = useState(new Set()) // file url 作为 key
   const [added, setAdded] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [saveDir, setSaveDir] = useState('')
 
   const allFiles = useMemo(() => groups.flatMap((g) => g.files), [groups])
@@ -144,20 +149,9 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
     if (dir) setSaveDir(dir)
   }, [])
 
-  const handleDownload = useCallback(async () => {
-    if (selected.size === 0) return
-    if (!saveDir) {
-      const dir = await window.electronAPI.selectDownloadDir()
-      if (!dir) return
-      setSaveDir(dir)
-      await addToQueue(selected, dir)
-      return
-    }
-    await addToQueue(selected, saveDir)
-  }, [selected, saveDir])
-
   const addToQueue = useCallback(async (selectedSet, dir) => {
     const toDownload = allFiles.filter((f) => selectedSet.has(f.url))
+    if (toDownload.length === 0) return
     const taskId = await window.electronAPI.downloadAddTask({
       work,
       files: toDownload,
@@ -167,6 +161,25 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
       setAdded(true)
     }
   }, [allFiles, work])
+
+  const handleDownload = useCallback(async () => {
+    if (selected.size === 0 || submitting) return
+    setSubmitting(true)
+    try {
+      if (!saveDir) {
+        const dir = await window.electronAPI.selectDownloadDir()
+        if (!dir) return
+        setSaveDir(dir)
+        await addToQueue(selected, dir)
+        return
+      }
+      await addToQueue(selected, saveDir)
+    } catch (e) {
+      setError(e?.message || '添加到下载队列失败')
+    } finally {
+      setSubmitting(false)
+    }
+  }, [selected, saveDir, submitting, addToQueue])
 
   return (
     <div className="modal-overlay download-modal-overlay" onClick={onClose}>
@@ -275,9 +288,9 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
             <button
               className="dl-btn-primary"
               onClick={handleDownload}
-              disabled={loading || !!error || selected.size === 0}
+              disabled={loading || submitting || !!error || selected.size === 0}
             >
-              添加到下载队列
+              {submitting ? '正在加入...' : '添加到下载队列'}
             </button>
           )}
           {added && (

@@ -469,7 +469,7 @@ export default function App() {
     activeFontSize: settings.subtitleImmersiveActiveFontSize || 34,
     color: settings.subtitleImmersiveColor || '#ffffff',
     activeColor: settings.subtitleImmersiveActiveColor || '#ffffff',
-    fontWeight: settings.subtitleImmersiveFontWeight || 50,
+    fontWeight: settings.subtitleImmersiveFontWeight || 500,
     shadow: settings.subtitleImmersiveShadow !== false,
     shadowBlur: settings.subtitleImmersiveShadowBlur || 4,
   }), [
@@ -647,22 +647,23 @@ export default function App() {
     priority: 10,
   })
 
-  // 共享的布局 props（LibraryLayout 和 DiscoverLayout 共用部分）
+  const handleReloadSelectedTracks = useCallback(() => {
+    handleReloadOnlineTracks(selectedWork)
+  }, [handleReloadOnlineTracks, selectedWork])
+
+  const handleToggleTheaterMode = useCallback(() => {
+    setTheaterMode((prev) => !prev)
+  }, [setTheaterMode])
+
+  const handleToggleAutoCruise = useCallback(() => {
+    setAutoCruise((prev) => !prev)
+  }, [setAutoCruise])
+
+  // 共享的布局 props（仅包含 LibraryLayout / DiscoverLayout 实际消费的字段，避免高频台本/章节/字幕状态破坏两个布局的 memo）
   const commonLayoutProps = useMemo(() => ({
     // 播放相关
     audioFiles,
     currentAudio,
-    cues: currentCues,
-    onSeek: handleSeek,
-    // 字幕相关
-    subtitleOptions,
-    selectedSubtitleIndex,
-    onSelectSubtitle: handleSelectSubtitle,
-    onAddSubtitleFile: handleAddSubtitleFile,
-    onToggleTranslate: handleToggleTranslate,
-    hasTranslation,
-    subtitleFontSize: settings.subtitleFontSize,
-    subtitleStyleSettings: lyricSubtitleStyle,
     // 翻译相关
     onTranslate: handleTranslate,
     onTranslateBatch: handleTranslateBatch,
@@ -684,16 +685,6 @@ export default function App() {
     onToggleFavorite: handleToggleFavorite,
     onCloseDetail: handleCloseDetail,
     contentAreaRef,
-    // 书签相关
-    bookmarks,
-    onAddBookmark: addBookmark,
-    onUpdateBookmark: updateBookmark,
-    onDeleteBookmark: deleteBookmark,
-    // 右侧面板
-    rightPanelWidth,
-    onSplitterMouseDown: handleSplitterMouseDown,
-    rightTab,
-    onTabChange: setRightTab,
     // 筛选相关
     onFilterCV: handleFilterCV,
     onFilterTag: handleFilterTag,
@@ -704,44 +695,14 @@ export default function App() {
     tagFilterMode,
     onTagFilterModeChange: setTagFilterMode,
     allTagsForFilter: allTags,
-    // 标签操作
-    onAddTagToWork: addTagToWork,
-    onRemoveTagFromWork: removeTagFromWork,
-    allTagsWithMeta: allTagsWithMeta,
+    // 标签操作（对齐 LibraryLayout / WorkDetail 的 prop 命名）
+    onAddTag: addTagToWork,
+    onRemoveTag: removeTagFromWork,
+    allTags: allTagsWithMeta,
     getTagColor,
     onOpenTagManager: handleOpenTagManager,
     // 设置
     settings,
-    // 画集相关
-    galleryImages,
-    loadingGallery,
-    onOpenLightbox: openLightbox,
-    // 章节相关
-    chapters,
-    activeChapter,
-    duration,
-    onSeekToChapter: seekToChapter,
-    onAddCustomChapter: addCustomChapter,
-    onDeleteCustomChapter: deleteCustomChapter,
-    // 音声台本与随行剧场
-    scriptFiles,
-    selectedScriptPath,
-    onSelectScriptPath: setSelectedScriptPath,
-    scriptLines,
-    rawScriptText,
-    loadingScript,
-    theaterMode,
-    onToggleTheaterMode: () => setTheaterMode((prev) => !prev),
-    autoCruise,
-    onToggleAutoCruise: () => setAutoCruise((prev) => !prev),
-    scriptFontSize,
-    onChangeScriptFontSize: setScriptFontSize,
-    activeScriptLineIndex,
-    isUserScrollingScript,
-    onUserScrollScript: handleUserScrollScript,
-    onResumeScriptSync: handleResumeScriptSync,
-    onImportScript: handleImportScriptFile,
-    onCopyScriptLine: handleCopyScriptLine,
     // 声优星盘与系列相关
     onOpenSeiyuuProfile: openSeiyuuProfile,
     // 声态异构变体相关
@@ -752,27 +713,15 @@ export default function App() {
     // 全局搜索（手机/平板头部按钮入口）
     onOpenGlobalSearch: handleOpenGlobalSearch,
   }), [
-    audioFiles, currentAudio, currentCues, handleSeek,
-    subtitleOptions, selectedSubtitleIndex, handleSelectSubtitle, handleAddSubtitleFile,
-    handleToggleTranslate, hasTranslation, settings.subtitleFontSize, lyricSubtitleStyle,
+    audioFiles, currentAudio,
     handleTranslate, handleTranslateBatch, getTranslatedText, isTranslated, isTranslating, isAnyTranslating,
     handleEditMetadata, handleRefreshMetadata, handleRefreshSubtitles,
     handleOpenAddToPlaylistForAudio, handleAddToQueue, handlePlayNext,
     selectedWork, selectedWorkIsFavorite, handleToggleFavorite, handleCloseDetail,
-    bookmarks, addBookmark, updateBookmark, deleteBookmark,
-    rightPanelWidth, handleSplitterMouseDown, rightTab, setRightTab,
     handleFilterCV, handleFilterTag, handleToggleTagFilter, handleCircleClick, cvFilter, tagFilter,
-    tagFilterMode, allTags, allTagsWithMeta, addTagToWork, removeTagFromWork, getTagColor,
-    handleOpenTagManager,
-    handleOpenGlobalSearch,
-    settings,
-    galleryImages, loadingGallery, openLightbox,
-    chapters, activeChapter, duration, seekToChapter, addCustomChapter, deleteCustomChapter,
-    scriptFiles, selectedScriptPath, setSelectedScriptPath, scriptLines, rawScriptText, loadingScript,
-    theaterMode, setTheaterMode, autoCruise, setAutoCruise, scriptFontSize, setScriptFontSize,
-    activeScriptLineIndex, isUserScrollingScript, handleUserScrollScript, handleResumeScriptSync,
-    handleImportScriptFile, handleCopyScriptLine,
-    openSeiyuuProfile,
+    tagFilterMode, setTagFilterMode, allTags, allTagsWithMeta, addTagToWork, removeTagFromWork, getTagColor,
+    handleOpenTagManager, handleOpenGlobalSearch,
+    settings, openSeiyuuProfile,
     variantAnalysis, collapseVariants, toggleCollapseVariants, handleHotSwapVariant,
   ])
 
@@ -848,7 +797,7 @@ export default function App() {
           groupWorkCounts={groupWorkCounts}
           onSelectAudio={handleSelectAudio}
           onDownload={handleOpenDownloadModal}
-          onReloadTracks={() => handleReloadOnlineTracks(selectedWork)}
+          onReloadTracks={handleReloadSelectedTracks}
           isFavoritesView={false}
           bulkMode={bulkMode}
           bulkSelectedIds={bulkSelectedIds}
@@ -896,7 +845,7 @@ export default function App() {
           groupWorkCounts={groupWorkCounts}
           onSelectAudio={handleSelectAudio}
           onDownload={handleOpenDownloadModal}
-          onReloadTracks={() => handleReloadOnlineTracks(selectedWork)}
+          onReloadTracks={handleReloadSelectedTracks}
           isFavoritesView={true}
           bulkMode={bulkMode}
           bulkSelectedIds={bulkSelectedIds}
@@ -924,7 +873,7 @@ export default function App() {
           activeCV={''}
           activeTag={''}
           onDownload={handleOpenDownloadModal}
-          onReloadTracks={() => handleReloadOnlineTracks(selectedWork)}
+          onReloadTracks={handleReloadSelectedTracks}
           onSelectAudio={handleSelectAudio}
         />
       )}

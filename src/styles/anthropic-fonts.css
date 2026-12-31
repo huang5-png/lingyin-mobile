@@ -1,8 +1,8 @@
 /* Claude 风格字体 —— Anthropic Serif Web Text · CJK Extension（Full 1.2.0）
    来源：https://github.com/Moirania/Anthropic-Serif-CJK-Extension
    自托管 WOFF2，覆盖拉丁 / 中文 / 假名 / 韩文 / 希腊 / 西里尔，离线可用。
-   说明：该字体仓库只有一个主字重（Regular = 西文 Regular + CJK Medium），
-   粗体由浏览器按需合成；四套旧字体族全部指向它，保证整个界面统一为这套衬线字体。 */
+   优化：合并冗余的 4 份重复 @font-face 声明为单一主字体面，并恢复 Anthropic Mono 使用真实 66KB 等宽字体
+   避免时间计数 (00:00 / 12:34) 宽度跳动及内存重复加载。 */
 
 @font-face {
   font-family: 'Anthropic Serif Web Text';
@@ -13,27 +13,18 @@
 }
 
 @font-face {
-  font-family: 'Anthropic Sans';
-  src: url('../assets/fonts/anthropic/AnthropicSerifWebText-Full.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Anthropic Serif';
-  src: url('../assets/fonts/anthropic/AnthropicSerifWebText-Full.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
   font-family: 'Anthropic Mono';
-  src: url('../assets/fonts/anthropic/AnthropicSerifWebText-Full.woff2') format('woff2');
+  src: url('../assets/fonts/anthropic/AnthropicMono-Variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
+}
+
+:root {
+  --font-family: 'Anthropic Serif Web Text', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  --font-heading: 'Anthropic Serif Web Text', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  --font-serif: 'Anthropic Serif Web Text', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  --font-mono: 'Anthropic Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* 标题使用衬线展示字体 */
@@ -48,5 +39,5 @@
 
 /* 全局统一兜底：确保任何漏写 font-family 的元素也使用该字体 */
 html, body, button, input, textarea, select {
-  font-family: 'Anthropic Serif Web Text', 'Anthropic Serif', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  font-family: 'Anthropic Serif Web Text', 'Songti SC', 'Noto Serif SC', Georgia, serif;
 }

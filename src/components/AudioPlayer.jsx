@@ -574,9 +574,21 @@ function pathToFileURL(filePath) {
           console.info('[AudioPlayer] online audio: stream-only simple mode (skip waveform reload)')
         }
         // 本地文件异步初始化 WaveSurfer 生成波形（不阻塞播放）
-        // 复用同一个 audio 元素；对超过 60MB 的大文件跳过后台解码，避免爆内存与卡死。
-        // 峰值按「路径+大小+mtime」缓存到 IndexedDB：再次播放/切回直接秒出波形，不再整首读取+解码。
-        if (waveformRef.current && !cancelled && !isOnline) {
+        // 移动端（≤1023px）迷你条中 .waveform-wrapper 为 display: none 根本不可见：
+        // 检测容器隐藏时直接跳过整首读取、PCM 解码与 WaveSurfer 创建，彻底省掉几十~数百 MB 内存与重挂载开销。
+        const isWaveformVisible = () => {
+          const el = waveformContainerRef.current
+          if (!el) return false
+          try {
+            const wrapper = el.closest?.('.waveform-wrapper') || el
+            const style = window.getComputedStyle(wrapper)
+            if (style.display === 'none' || style.visibility === 'hidden') return false
+            return el.getBoundingClientRect().width > 0
+          } catch (_) {
+            return true
+          }
+        }
+        if (waveformRef.current && !cancelled && !isOnline && isWaveformVisible()) {
           const tryInitWaveSurfer = async () => {
             let fileStat = null
             try {
@@ -868,12 +880,14 @@ function pathToFileURL(filePath) {
     if (media) tryApplyResume(media)
   }, [resumeTime, audioPath, audioElementReady, useSimpleMode, isReady, tryApplyResume])
 
+  const progressRatio = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0
+
   return (
     <div className="audio-player">
       <div className="mini-player-progress-line" aria-hidden="true">
         <div
           className="mini-player-progress-fill"
-          style={{ width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%` }}
+          style={{ transform: `scaleX(${progressRatio})` }}
         />
       </div>
       <div className="player-left">
@@ -985,11 +999,11 @@ function pathToFileURL(filePath) {
                 <div className="simple-progress-bg" />
                 <div
                   className="simple-progress-fill"
-                  style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                  style={{ transform: `scaleX(${progressRatio})` }}
                 />
                 <div
                   className="simple-progress-thumb"
-                  style={{ left: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                  style={{ left: `${progressRatio * 100}%` }}
                 />
               </>
             )}

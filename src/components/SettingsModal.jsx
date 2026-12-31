@@ -255,9 +255,10 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
   useEffect(() => {
     if (isOpen) {
       setIsVisible(true);
-      requestAnimationFrame(() => {
+      const rafId = requestAnimationFrame(() => {
         setIsAnimating(true);
       });
+      return () => cancelAnimationFrame(rafId);
     } else if (isVisible) {
       setIsAnimating(false);
       const timer = setTimeout(() => {
@@ -280,7 +281,8 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
         base = { ...base, ...currentSettings };
       }
       setSettings(base);
-      setActiveTab(defaultTab || 'basic');
+      const validTab = TABS.some((t) => t.id === defaultTab) ? defaultTab : 'basic';
+      setActiveTab(validTab);
     }
   }, [isOpen, defaultTab]);
 
@@ -321,6 +323,13 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
 
   const handleSave = () => {
     localStorage.setItem('appSettings', JSON.stringify(settings));
+    if (currentSettings && settings.globalMediaKeys !== currentSettings.globalMediaKeys) {
+      if (settings.globalMediaKeys) {
+        window.electronAPI?.globalShortcutRegister?.();
+      } else {
+        window.electronAPI?.globalShortcutUnregister?.();
+      }
+    }
     if (onSave) {
       onSave(settings);
     }
@@ -506,18 +515,7 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
           <div className="setting-control">
             <ToggleSwitch
               checked={settings.globalMediaKeys}
-              onChange={() => {
-                handleToggle('globalMediaKeys')
-                if (window.electronAPI?.globalShortcutRegister) {
-                  setTimeout(() => {
-                    if (settings.globalMediaKeys) {
-                      window.electronAPI.globalShortcutUnregister?.()
-                    } else {
-                      window.electronAPI.globalShortcutRegister?.()
-                    }
-                  }, 0)
-                }
-              }}
+              onChange={() => handleToggle('globalMediaKeys')}
             />
           </div>
         </div>
@@ -1619,7 +1617,7 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
       case 'about':
         return renderAboutTab();
       default:
-        return null;
+        return renderBasicTab();
     }
   };
 

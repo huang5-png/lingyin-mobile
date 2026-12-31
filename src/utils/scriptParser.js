@@ -232,38 +232,70 @@ export function calculateCruiseProgress(currentTime, duration, totalLines) {
   }
 }
 
+// 预缓存每个 scriptLines 引用对应的时间戳索引与归一化文本，避免 4~15Hz 播放时钟反复分配数组与执行正则
+const scriptIndexCache = new WeakMap()
+
+function getScriptIndex(scriptLines) {
+  let cached = scriptIndexCache.get(scriptLines)
+  if (cached) return cached
+  const timed = []
+  const cleanedTexts = new Array(scriptLines.length)
+  for (let i = 0; i < scriptLines.length; i++) {
+    const sl = scriptLines[i]
+    if (sl && sl.timeCue !== null && sl.timeCue !== undefined) {
+      timed.push({ idx: i, timeCue: sl.timeCue })
+    }
+    const raw = (sl?.text || sl?.content || sl?.rawText || '')
+    cleanedTexts[i] = raw ? raw.replace(/[\s\r\n.,，。？！?!~～]/g, '').toLowerCase() : ''
+  }
+  cached = { timed, cleanedTexts }
+  scriptIndexCache.set(scriptLines, cached)
+  return cached
+}
+
 /**
  * 根据当前播放时间或字幕 cues 定位当前激活的台本行
  */
 export function findActiveScriptLine(currentTime, scriptLines, cues = []) {
   if (!scriptLines || scriptLines.length === 0) return -1
 
-  // 优先策略 1：检查台本中自带的显式时间戳 timeCue
-  const linesWithCue = scriptLines
-    .map((line, idx) => ({ idx, timeCue: line.timeCue }))
-    .filter((item) => item.timeCue !== null && item.timeCue !== undefined)
+  const { timed, cleanedTexts } = getScriptIndex(scriptLines)
 
-  if (linesWithCue.length > 0) {
+  // 优先策略 1：检查台本中自带的显式时间戳 timeCue（二分定位）
+  if (timed.length > 0) {
+    let left = 0
+    let right = timed.length - 1
     let bestIdx = -1
-    for (const item of linesWithCue) {
-      if (currentTime >= item.timeCue) {
-        bestIdx = item.idx
+    while (left <= right) {
+      const mid = (left + right) >> 1
+      if (timed[mid].timeCue <= currentTime) {
+        bestIdx = timed[mid].idx
+        left = mid + 1
       } else {
-        break
+        right = mid - 1
       }
     }
     if (bestIdx !== -1) return bestIdx
   }
 
-  // 策略 2：如果有字幕 cues 且当前有激活字幕，做语义子串匹配
+  // 策略 2：如果有字幕 cues 且当前有激活字幕，做语义子串匹配（兼容 time/endTime 与 start/end）
   if (cues && cues.length > 0) {
-    const activeCue = cues.find((c) => currentTime >= c.start && currentTime <= c.end)
+    let activeCue = null
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i]
+      if (!c) continue
+      const start = c.start !== undefined ? c.start : c.time
+      const end = c.end !== undefined ? c.end : (c.endTime !== undefined ? c.endTime : (cues[i + 1]?.time ?? Infinity))
+      if (currentTime >= start && currentTime <= end) {
+        activeCue = c
+        break
+      }
+    }
     if (activeCue && activeCue.text) {
-      const cueClean = activeCue.text.replace(/[\s\r\n\.,，。？！?!~～]/g, '').toLowerCase()
+      const cueClean = activeCue.text.replace(/[\s\r\n.,，。？！?!~～]/g, '').toLowerCase()
       if (cueClean.length >= 3) {
-        for (let i = 0; i < scriptLines.length; i++) {
-          const sl = scriptLines[i]
-          const target = (sl.text || sl.content || sl.rawText || '').replace(/[\s\r\n\.,，。？！?!~～]/g, '').toLowerCase()
+        for (let i = 0; i < cleanedTexts.length; i++) {
+          const target = cleanedTexts[i]
           if (target && (target.includes(cueClean) || cueClean.includes(target))) {
             return i
           }

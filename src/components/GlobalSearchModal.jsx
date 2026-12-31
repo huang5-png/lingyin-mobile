@@ -21,10 +21,15 @@ function escapeRegExp(string) {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+let lastHighlightQuery = ''
+let lastHighlightRegex = null
 function highlightText(text, query) {
   if (!query || !text) return text
-  const regex = new RegExp(`(${escapeRegExp(query)})`, 'gi')
-  const parts = text.split(regex)
+  if (query !== lastHighlightQuery || !lastHighlightRegex) {
+    lastHighlightQuery = query
+    lastHighlightRegex = new RegExp(`(${escapeRegExp(query)})`, 'gi')
+  }
+  const parts = text.split(lastHighlightRegex)
   const lowerQuery = query.toLowerCase()
   return parts.map((part, i) =>
     part.toLowerCase() === lowerQuery ? (
@@ -33,6 +38,11 @@ function highlightText(text, query) {
       <span key={i}>{part}</span>
     )
   )
+}
+
+function formatRjLabel(rjCode) {
+  if (!rjCode) return ''
+  return /^rj/i.test(rjCode) ? rjCode.toUpperCase() : `RJ${rjCode}`
 }
 
 const GlobalSearchModal = memo(function GlobalSearchModal({
@@ -129,7 +139,7 @@ const GlobalSearchModal = memo(function GlobalSearchModal({
           work,
           matchField,
           displayTitle: work.title || work.folderName,
-          displaySub: work.rjCode ? `RJ${work.rjCode}` : work.circle || '',
+          displaySub: work.rjCode ? formatRjLabel(work.rjCode) : work.circle || '',
         })
       }
     }
@@ -188,7 +198,7 @@ const GlobalSearchModal = memo(function GlobalSearchModal({
           work,
           matchField,
           displayTitle: work.title || work.folderName,
-          displaySub: work.rjCode ? `RJ${work.rjCode}` : work.circle || '',
+          displaySub: work.rjCode ? formatRjLabel(work.rjCode) : work.circle || '',
         })
       }
     }
@@ -392,13 +402,23 @@ const GlobalSearchModal = memo(function GlobalSearchModal({
     }
   }, [selectedIndex])
 
-  const handleKeyDown = useCallback((e) => {
-    if (!isOpen) return
+  // 空词态下（正在播放 + 搜索历史）也纳入键盘导航列表，修复上下键/回车失效
+  const navigableResults = useMemo(() => {
+    if (debouncedQuery.trim()) return allResults
+    const list = []
+    if (playingResult) list.push(playingResult)
+    for (const h of searchHistory) {
+      list.push({ type: RESULT_TYPE.HISTORY, query: h, displayTitle: h, displaySub: '搜索历史' })
+    }
+    return list
+  }, [debouncedQuery, allResults, playingResult, searchHistory])
 
+  const keyHandlerRef = useRef(null)
+  keyHandlerRef.current = (e) => {
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        setSelectedIndex((i) => Math.min(i + 1, allResults.length - 1))
+        setSelectedIndex((i) => (navigableResults.length > 0 ? Math.min(i + 1, navigableResults.length - 1) : 0))
         break
       case 'ArrowUp':
         e.preventDefault()
@@ -406,8 +426,8 @@ const GlobalSearchModal = memo(function GlobalSearchModal({
         break
       case 'Enter':
         e.preventDefault()
-        if (allResults[selectedIndex]) {
-          handleSelect(allResults[selectedIndex])
+        if (navigableResults[selectedIndex]) {
+          handleSelect(navigableResults[selectedIndex])
         } else if (query.trim()) {
           addToHistory(query)
         }
@@ -422,12 +442,14 @@ const GlobalSearchModal = memo(function GlobalSearchModal({
         }
         break
     }
-  }, [isOpen, allResults, selectedIndex, query, onClose, addToHistory])
+  }
 
   useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleKeyDown])
+    if (!isOpen) return
+    const onKeyDown = (e) => keyHandlerRef.current?.(e)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen])
 
   const handleSelect = useCallback((result) => {
     if (result.type === RESULT_TYPE.WORK || result.type === RESULT_TYPE.FAVORITE) {

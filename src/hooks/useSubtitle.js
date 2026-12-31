@@ -1,10 +1,12 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { findAllSubtitlesForAudio, getExtension, detectLanguageFromContent } from '../utils/scanner'
 import { parseSubtitle } from '../utils/subtitleParser'
 
 export function useSubtitle({
   selectedWork,
   currentAudio,
+  currentAudioRef,
+  playingWorkRef,
   allSubtitleFiles,
   settings,
   translateCacheRef,
@@ -13,17 +15,47 @@ export function useSubtitle({
 }) {
   const [subtitleOptions, setSubtitleOptions] = useState([])
   const [selectedSubtitleIndex, setSelectedSubtitleIndex] = useState(-1)
+  const detectSeqRef = useRef(0)
+  // 轻量字幕内容缓存（最近 20 条），避免语言检测和解析重复读取/下载同一文件
+  const subtitleContentCacheRef = useRef(new Map())
 
-  // 异步检测字幕语言
+  const readSubtitleCached = useCallback(async (filePath) => {
+    if (!filePath) return null
+    const cache = subtitleContentCacheRef.current
+    if (cache.has(filePath)) return cache.get(filePath)
+    const content = await window.electronAPI.readFile(filePath, 'utf-8')
+    if (content) {
+      if (cache.size >= 20) {
+        const firstKey = cache.keys().next().value
+        if (firstKey !== undefined) cache.delete(firstKey)
+      }
+      cache.set(filePath, content)
+    }
+    return content
+  }, [])
+
+  const resolveActiveWorkAndAudio = useCallback((ctx = {}) => {
+    const activeAudio = ctx.audioPath
+      ? { path: ctx.audioPath }
+      : (currentAudio || currentAudioRef?.current || null)
+    const activeWorkId = ctx.workId ?? playingWorkRef?.current?.id ?? selectedWork?.id
+    return { workId: activeWorkId, audioPath: activeAudio?.path }
+  }, [currentAudio, currentAudioRef, playingWorkRef, selectedWork])
+
+  // 异步检测字幕语言（支持切歌取消；在线多字幕只检测高匹配度前 2 条，避免切歌发起 HTTP 风暴）
   const detectSubtitleLanguagesAsync = useCallback(async (subOptions) => {
+    const seq = ++detectSeqRef.current
     if (!subOptions || subOptions.length === 0) return
 
-    for (let i = 0; i < subOptions.length; i++) {
+    const maxToProbe = subOptions[0]?.file?.isOnline ? Math.min(2, subOptions.length) : subOptions.length
+    for (let i = 0; i < maxToProbe; i++) {
+      if (seq !== detectSeqRef.current) return
       const sub = subOptions[i]
       if (!sub || !sub.file || !sub.file.path) continue
 
       try {
-        const content = await window.electronAPI.readFile(sub.file.path, 'utf-8')
+        const content = await readSubtitleCached(sub.file.path)
+        if (seq !== detectSeqRef.current) return
         if (!content) continue
 
         const detectedLang = detectLanguageFromContent(content)
@@ -40,7 +72,7 @@ export function useSubtitle({
         console.warn('Failed to detect language for subtitle:', sub.file?.name, e)
       }
     }
-  }, [])
+  }, [readSubtitleCached])
 
   // 查找匹配的字幕
   const findMatchedSubtitles = useCallback((audioName, audioPath) => {
@@ -50,8 +82,7 @@ export function useSubtitle({
   // 加载保存的字幕选择
   const loadSavedSubtitle = useCallback(async (subtitleOptions, ctx = {}) => {
     // 切歌时 state 尚未刷新，优先使用调用方显式传入的 workId/audioPath
-    const workId = ctx.workId ?? selectedWork?.id
-    const audioPath = ctx.audioPath ?? currentAudio?.path
+    const { workId, audioPath } = resolveActiveWorkAndAudio(ctx)
     if (!workId || !audioPath) return { savedIndex: -1, updatedOptions: subtitleOptions }
 
     try {
@@ -82,7 +113,7 @@ export function useSubtitle({
       console.error('Failed to load saved subtitle:', e)
     }
     return { savedIndex: -1, updatedOptions: subtitleOptions }
-  }, [selectedWork, currentAudio])
+  }, [resolveActiveWorkAndAudio])
 
   // 根据语言优先级选择字幕
   const selectSubtitleByPriority = useCallback((subtitleOptions, savedIndex) => {
@@ -101,12 +132,13 @@ export function useSubtitle({
   // 选择字幕 - 返回需要的数据，由 App.jsx 设置状态
   const handleSelectSubtitle = useCallback(async (index) => {
     setSelectedSubtitleIndex(index)
+    const { workId, audioPath } = resolveActiveWorkAndAudio()
 
     if (index < 0 || !subtitleOptions[index]) {
       // 清除字幕
-      if (selectedWork && currentAudio) {
+      if (workId && audioPath) {
         try {
-          await window.electronAPI.dbSaveSubtitle(selectedWork.id, currentAudio.path, null)
+          await window.electronAPI.dbSaveSubtitle(workId, audioPath, null)
         } catch (e) {
           console.error('Failed to clear subtitle:', e)
         }
@@ -116,7 +148,7 @@ export function useSubtitle({
 
     try {
       const sub = subtitleOptions[index]
-      const content = await window.electronAPI.readFile(sub.file.path, 'utf-8')
+      const content = await readSubtitleCached(sub.file.path)
       if (!content) return { clearSubtitle: false }
 
       const ext = getExtension(sub.file.name)
@@ -133,9 +165,9 @@ export function useSubtitle({
       }
 
       // 保存字幕选择
-      if (selectedWork && currentAudio) {
+      if (workId && audioPath) {
         try {
-          await window.electronAPI.dbSaveSubtitle(selectedWork.id, currentAudio.path, {
+          await window.electronAPI.dbSaveSubtitle(workId, audioPath, {
             filePath: updatedSub.file.path,
             fileName: updatedSub.file.name,
             format: updatedSub.format,
@@ -154,7 +186,7 @@ export function useSubtitle({
       console.error('Failed to load subtitle:', e)
       return { clearSubtitle: false }
     }
-  }, [subtitleOptions, selectedWork, currentAudio])
+  }, [subtitleOptions, resolveActiveWorkAndAudio, readSubtitleCached])
 
   // 添加字幕文件 - 返回需要的数据
   const handleAddSubtitleFile = useCallback(async () => {
@@ -171,7 +203,7 @@ export function useSubtitle({
 
         let detectedLang = 'unknown'
         try {
-          const content = await window.electronAPI.readFile(file.path, 'utf-8')
+          const content = await readSubtitleCached(file.path)
           if (content) {
             detectedLang = detectLanguageFromContent(content)
           }
@@ -194,17 +226,18 @@ export function useSubtitle({
 
       setSubtitleOptions(newOptions)
 
-      if (newIndex >= 0 && currentAudio && selectedWork) {
+      const { workId, audioPath } = resolveActiveWorkAndAudio()
+      if (newIndex >= 0 && audioPath && workId) {
         const sub = newOptions[newIndex]
         try {
-          const content = await window.electronAPI.readFile(sub.file.path, 'utf-8')
+          const content = await readSubtitleCached(sub.file.path)
           if (content) {
             const ext = getExtension(sub.file.name)
             const cues = parseSubtitle(content, ext)
             setSelectedSubtitleIndex(newIndex)
 
             try {
-              await window.electronAPI.dbSaveSubtitle(selectedWork.id, currentAudio.path, {
+              await window.electronAPI.dbSaveSubtitle(workId, audioPath, {
                 filePath: sub.file.path,
                 fileName: sub.file.name,
                 format: sub.format,
@@ -229,12 +262,11 @@ export function useSubtitle({
       console.error('Failed to add subtitle file:', e)
       return null
     }
-  }, [subtitleOptions, currentAudio, selectedWork])
+  }, [subtitleOptions, resolveActiveWorkAndAudio, readSubtitleCached])
 
   // 处理自动翻译 - 需要 setCurrentCues 回调
   const handleAutoTranslate = useCallback(async (cues, sub, setCurrentCues, ctx = {}) => {
-    const workId = ctx.workId ?? selectedWork?.id
-    const audioPath = ctx.audioPath ?? currentAudio?.path
+    const { workId, audioPath } = resolveActiveWorkAndAudio(ctx)
     const isStale = typeof ctx.isStale === 'function' ? ctx.isStale : () => false
     if (!settings?.autoTranslateSubtitle || !workId || !audioPath) return cues
     if (sub?.language === 'zh' || sub?.language === 'dual') return cues
@@ -248,14 +280,15 @@ export function useSubtitle({
       if (isStale()) return cues
       if (cachedCues && cachedCues.length > 0) {
         const cacheMap = new Map(cachedCues.map(c => [c.time, c.translated]))
+        const cueByTime = new Map(cues.map(cue => [cue.time, cue]))
         const updatedCues = cues.map(cue => ({
           ...cue,
           translated: cacheMap.get(cue.time) || undefined
         }))
-        // 同步到内存缓存
+        // 同步到内存缓存（O(N)）
         cachedCues.forEach(c => {
           if (c.translated) {
-            const original = cues.find(cue => cue.time === c.time)
+            const original = cueByTime.get(c.time)
             if (original) {
               translateCacheRef?.current?.set(original.text, c.translated)
             }
@@ -310,13 +343,14 @@ export function useSubtitle({
     }
 
     return cues
-  }, [settings, selectedWork, currentAudio, translateCacheRef, setTranslateVersion])
+  }, [settings?.autoTranslateSubtitle, resolveActiveWorkAndAudio, translateCacheRef, setTranslateVersion])
 
   return {
     subtitleOptions,
     setSubtitleOptions,
     selectedSubtitleIndex,
     setSelectedSubtitleIndex,
+    readSubtitleCached,
     detectSubtitleLanguagesAsync,
     findMatchedSubtitles,
     loadSavedSubtitle,

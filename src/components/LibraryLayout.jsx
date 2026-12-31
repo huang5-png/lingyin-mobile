@@ -46,6 +46,7 @@ const LibraryLayout = memo(function LibraryLayout({
   onRefreshSubtitles,
   onFilterCV,
   onFilterTag,
+  onToggleTagFilter,
   onCircleClick,
   activeCV,
   activeTag,
@@ -197,9 +198,11 @@ const LibraryLayout = memo(function LibraryLayout({
                 onRefreshSubtitles={onRefreshSubtitles}
                 onFilterCV={onFilterCV}
                 onFilterTag={onFilterTag}
+                onToggleTagFilter={onToggleTagFilter}
                 onCircleClick={onCircleClick}
                 activeCV={activeCV}
                 activeTag={activeTag}
+                getTagColor={getTagColor}
                 onTranslate={onTranslate}
                 onTranslateBatch={onTranslateBatch}
                 getTranslatedText={getTranslatedText}

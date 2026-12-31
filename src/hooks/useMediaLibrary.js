@@ -35,6 +35,8 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
   const [isLoadingWorks, setIsLoadingWorks] = useState(true)
   const [audioFiles, setAudioFiles] = useState([])
   const [allSubtitleFiles, setAllSubtitleFiles] = useState([])
+  // 单次目录扫描顺带产出的台本与图片列表（按 folderPath 关联），供 useVoiceScript/useWorkGallery 复用
+  const [scannedAux, setScannedAux] = useState({ folderPath: null, scriptFiles: null, imageFiles: null })
 
   // 最新 audioFiles 供轮询使用
   const latestAudioFilesRef = useRef([])
@@ -77,6 +79,7 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
         const poolLimit = 4
         const files = r.audioFiles || []
         let poolIndex = 0
+        let probedNewDuration = false
 
         const filesWithDuration = new Array(files.length)
         const workers = new Array(Math.min(poolLimit, files.length)).fill(0).map(async () => {
@@ -91,7 +94,9 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
             }
             try {
               const dur = await window.electronAPI.getAudioDuration(f.path)
-              filesWithDuration[curIdx] = { ...f, duration: dur ? Math.round(dur) : null }
+              const rounded = dur ? Math.round(dur) : null
+              if (rounded && rounded > 0) probedNewDuration = true
+              filesWithDuration[curIdx] = { ...f, duration: rounded }
             } catch {
               filesWithDuration[curIdx] = f
             }
@@ -103,6 +108,28 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
         if (!cancelled) {
           setAudioFiles(filesWithDuration)
           setAllSubtitleFiles(r.subtitleFiles)
+          if (Array.isArray(r.scriptFiles) || Array.isArray(r.imageFiles)) {
+            setScannedAux({
+              folderPath: selectedWorkFolderPath,
+              scriptFiles: Array.isArray(r.scriptFiles) ? r.scriptFiles : null,
+              imageFiles: Array.isArray(r.imageFiles) ? r.imageFiles : null,
+            })
+          }
+          // 将新探测到的时长持久化回作品索引，下次打开同一作品不再重复调用 MediaMetadataRetriever
+          if (probedNewDuration && selectedWorkId && window.electronAPI?.dbUpdateWork) {
+            const indexEntries = filesWithDuration.map((f) => ({
+              name: f.name,
+              path: f.path,
+              relativePath: f.relativePath || f.name,
+              displayName: f.displayName || f.relativePath || f.name,
+              size: f.size || 0,
+              duration: f.duration || null,
+            }))
+            window.electronAPI.dbUpdateWork(selectedWorkId, {
+              audioFiles: indexEntries,
+              audioCount: indexEntries.length,
+            }).catch(() => {})
+          }
         }
       }).catch((err) => {
         if (!cancelled) {
@@ -112,6 +139,7 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
     } else {
       setAudioFiles([])
       setAllSubtitleFiles([])
+      setScannedAux({ folderPath: null, scriptFiles: null, imageFiles: null })
     }
     return () => {
       cancelled = true
@@ -177,7 +205,20 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
     }
   }, [setSelectedWork])
 
-  // 添加单个文件夹
+  // 受限并发批量刮削 DLsite 元数据（最多 3 并发），避免大批量导入时并发风暴和频发落盘
+  const fetchDlsiteMetadataBatch = useCallback(async (workList) => {
+    if (!Array.isArray(workList) || workList.length === 0) return
+    const CONCURRENCY = 3
+    let idx = 0
+    const worker = async () => {
+      while (idx < workList.length) {
+        const w = workList[idx++]
+        if (!w) continue
+        await fetchDlsiteMetadataAsync(w.id, w.folderName, w.rjCode)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, workList.length) }, worker))
+  }, [fetchDlsiteMetadataAsync])
   const handleAddFolder = useCallback(async () => {
     try {
       const folderPath = await window.electronAPI.openDirectory()
@@ -242,8 +283,8 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
           if (!savedWork) continue
           newWorks.push(savedWork)
           addedCount++
-          fetchDlsiteMetadataAsync(savedWork.id, savedWork.folderName, savedWork.rjCode)
         }
+        fetchDlsiteMetadataBatch(newWorks)
       }
 
       if (newWorks.length > 0) {
@@ -293,8 +334,8 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
           if (!savedWork) continue
           newWorks.push(savedWork)
           addedCount++
-          fetchDlsiteMetadataAsync(savedWork.id, savedWork.folderName, savedWork.rjCode)
         }
+        fetchDlsiteMetadataBatch(newWorks)
       }
 
       if (newWorks.length > 0) {
@@ -344,6 +385,7 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
     setAudioFiles,
     allSubtitleFiles,
     setAllSubtitleFiles,
+    scannedAux,
     latestAudioFilesRef,
   }
 }

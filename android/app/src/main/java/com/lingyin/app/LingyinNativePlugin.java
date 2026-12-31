@@ -59,13 +59,18 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.net.ssl.SSLContext;
@@ -129,8 +134,28 @@ public class LingyinNativePlugin extends Plugin {
     private volatile String serverToken = "";
     private volatile boolean serverRunning = false;
     private ServerSocket serverSocket;
-    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private Thread serverAcceptThread;
+    // 有界线程池：避免高并发代理/图片请求触发无界线程创建 OOM
+    private final ExecutorService pool = new ThreadPoolExecutor(
+            4, 32, 60L, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(256),
+            new ThreadPoolExecutor.CallerRunsPolicy()
+    );
     private final Map<String, DownloadHolder> downloads = new ConcurrentHashMap<>();
+    private static volatile WeakReference<LingyinNativePlugin> activePluginRef;
+
+    public static void dispatchMediaAction(String action) {
+        if (action == null || action.isEmpty()) return;
+        WeakReference<LingyinNativePlugin> ref = activePluginRef;
+        LingyinNativePlugin plugin = ref != null ? ref.get() : null;
+        if (plugin != null) {
+            try {
+                JSObject payload = new JSObject();
+                payload.put("action", action);
+                plugin.notifyListeners("mediaAction", payload);
+            } catch (Throwable ignored) {}
+        }
+    }
 
     private static class DownloadHolder {
         volatile HttpURLConnection conn;
@@ -145,13 +170,21 @@ public class LingyinNativePlugin extends Plugin {
         System.setProperty("http.keepAlive", "true");
         System.setProperty("http.maxConnections", "12");
         serverToken = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        activePluginRef = new WeakReference<>(this);
         nativeLog("I", "===== LingyinNative plugin load() =====");
-        pool.execute(this::runServer);
+        serverAcceptThread = new Thread(this::runServer, "LingyinMediaServer");
+        serverAcceptThread.setDaemon(true);
+        serverAcceptThread.start();
     }
 
     @Override
     protected void handleOnDestroy() {
         serverRunning = false;
+        activePluginRef = null;
+        try {
+            Intent stopIntent = new Intent(getContext(), MediaPlaybackService.class);
+            getContext().stopService(stopIntent);
+        } catch (Throwable ignored) {}
         try { if (serverSocket != null) serverSocket.close(); } catch (Exception ignored) {}
         for (DownloadHolder h : downloads.values()) {
             h.cancelled.set(true);
@@ -159,6 +192,38 @@ public class LingyinNativePlugin extends Plugin {
             try { if (h.directSocket != null) h.directSocket.close(); } catch (Exception ignored) {}
         }
         pool.shutdownNow();
+    }
+
+    @PluginMethod
+    public void updateMediaPlayback(PluginCall call) {
+        boolean active = call.getBoolean("active", false);
+        boolean isPlaying = call.getBoolean("isPlaying", false);
+        String title = call.getString("title", "聆音");
+        String artist = call.getString("artist", "");
+        try {
+            android.content.Context ctx = getContext();
+            if (!active) {
+                Intent stopIntent = new Intent(ctx, MediaPlaybackService.class);
+                ctx.stopService(stopIntent);
+                resolveBool(call, true);
+                return;
+            }
+            Intent intent = new Intent(ctx, MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_UPDATE);
+            intent.putExtra(MediaPlaybackService.EXTRA_TITLE, title);
+            intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, artist);
+            intent.putExtra(MediaPlaybackService.EXTRA_IS_PLAYING, isPlaying);
+            if (isPlaying) {
+                ContextCompat.startForegroundService(ctx, intent);
+            } else {
+                // 暂停状态时仅在通知已存在或前台状态下更新，不触发 Android 12+ 后台 startForeground 限制
+                ctx.startService(intent);
+            }
+            resolveBool(call, true);
+        } catch (Throwable t) {
+            nativeLog("W", "updateMediaPlayback skipped: " + t);
+            resolveBool(call, false);
+        }
     }
 
     private void resolveBool(PluginCall call, boolean value) {
@@ -276,6 +341,122 @@ public class LingyinNativePlugin extends Plugin {
         JSObject res = new JSObject();
         res.put("files", arr);
         call.resolve(res);
+    }
+
+    private static final Set<String> AUDIO_EXTS = new HashSet<>(Arrays.asList(
+            ".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".wma", ".opus"
+    ));
+    private static final Set<String> SUBTITLE_EXTS = new HashSet<>(Arrays.asList(
+            ".lrc", ".srt", ".vtt", ".ass", ".ssa"
+    ));
+    private static final Set<String> IMAGE_EXTS = new HashSet<>(Arrays.asList(
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".jfif", ".svg"
+    ));
+    private static final Set<String> SCRIPT_EXTS = new HashSet<>(Arrays.asList(
+            ".txt", ".md", ".text"
+    ));
+    private static final String[] IGNORED_SCRIPT_KEYWORDS = new String[]{
+            "debug", "log", "error", "changelog", "update", "license", "install",
+            "readme_player", "dlsite_order", "url", "link"
+    };
+
+    private static String extOf(String name) {
+        if (name == null) return "";
+        int idx = name.lastIndexOf('.');
+        return idx < 0 ? "" : name.substring(idx).toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean isIgnoredScriptName(String lowerName) {
+        for (String kw : IGNORED_SCRIPT_KEYWORDS) {
+            if (lowerName.contains(kw)) return true;
+        }
+        return false;
+    }
+
+    private static JSObject makeScanEntry(File f, String relPath) {
+        JSObject o = new JSObject();
+        o.put("name", f.getName());
+        o.put("path", f.getAbsolutePath());
+        o.put("relativePath", relPath);
+        o.put("size", f.length());
+        o.put("mtime", f.lastModified());
+        return o;
+    }
+
+    private void scanWorkDirRecursive(
+            File dir,
+            String basePrefix,
+            int depth,
+            Set<String> visitedDirs,
+            JSArray audioArr,
+            JSArray subtitleArr,
+            JSArray scriptArr,
+            JSArray imageArr
+    ) {
+        if (depth > 16 || dir == null || !dir.isDirectory()) return;
+        try {
+            String canon = dir.getCanonicalPath();
+            if (!visitedDirs.add(canon)) return;
+        } catch (IOException ignored) {}
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File f : children) {
+            String name = f.getName();
+            if (name == null || name.isEmpty() || name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                scanWorkDirRecursive(f, basePrefix, depth + 1, visitedDirs, audioArr, subtitleArr, scriptArr, imageArr);
+            } else if (f.isFile()) {
+                String abs = f.getAbsolutePath();
+                String rel = abs.startsWith(basePrefix) ? abs.substring(basePrefix.length()) : name;
+                String ext = extOf(name);
+                if (AUDIO_EXTS.contains(ext)) {
+                    audioArr.put(makeScanEntry(f, rel));
+                } else if (SUBTITLE_EXTS.contains(ext)) {
+                    subtitleArr.put(makeScanEntry(f, rel));
+                } else if (IMAGE_EXTS.contains(ext)) {
+                    imageArr.put(makeScanEntry(f, rel));
+                } else if (SCRIPT_EXTS.contains(ext) && !isIgnoredScriptName(name.toLowerCase(Locale.ROOT))) {
+                    scriptArr.put(makeScanEntry(f, rel));
+                }
+            }
+        }
+    }
+
+    /**
+     * 单次原生递归扫描作品目录：一次跨桥调用同时返回音频、字幕、台本与画集图片清单，
+     * 替代前端 3 次独立递归 listDir 跨桥遍历。
+     */
+    @PluginMethod
+    public void scanWorkDir(PluginCall call) {
+        final String path = call.getString("path");
+        if (path == null || path.isEmpty()) {
+            call.reject("empty path", "INVALID_PATH");
+            return;
+        }
+        pool.execute(() -> {
+            try {
+                File root = new File(path);
+                if (!root.exists() || !root.isDirectory()) {
+                    call.reject("not a directory: " + path, "NO_ACCESS");
+                    return;
+                }
+                String base = root.getAbsolutePath();
+                if (!base.endsWith(File.separator)) base = base + File.separator;
+                JSArray audioArr = new JSArray();
+                JSArray subtitleArr = new JSArray();
+                JSArray scriptArr = new JSArray();
+                JSArray imageArr = new JSArray();
+                scanWorkDirRecursive(root, base, 0, new HashSet<>(), audioArr, subtitleArr, scriptArr, imageArr);
+                JSObject res = new JSObject();
+                res.put("audioFiles", audioArr);
+                res.put("subtitleFiles", subtitleArr);
+                res.put("scriptFiles", scriptArr);
+                res.put("imageFiles", imageArr);
+                call.resolve(res);
+            } catch (Throwable t) {
+                call.reject("scanWorkDir failed: " + t, "SCAN_FAILED");
+            }
+        });
     }
 
     @PluginMethod
@@ -441,6 +622,7 @@ public class LingyinNativePlugin extends Plugin {
             }
             File importDir = new File(getContext().getCacheDir(), "imports");
             if (!importDir.exists()) importDir.mkdirs();
+            cleanupOldImportCache(importDir);
             ContentResolver resolver = getContext().getContentResolver();
             JSArray arr = new JSArray();
             int idx = 0;
@@ -477,6 +659,22 @@ public class LingyinNativePlugin extends Plugin {
         } catch (Exception e) {
             call.reject(e.getMessage() == null ? "pick failed" : e.getMessage());
         }
+    }
+
+    // 清理过期 SAF 导入缓存（保留最近 20 个且 7 天内有效），防止 cacheDir/imports 无限膨胀
+    private void cleanupOldImportCache(File importDir) {
+        try {
+            File[] existing = importDir.listFiles();
+            if (existing == null || existing.length == 0) return;
+            long cutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L;
+            Arrays.sort(existing, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (int i = 0; i < existing.length; i++) {
+                File f = existing[i];
+                if (i >= 20 || f.lastModified() < cutoff) {
+                    try { f.delete(); } catch (Exception ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     // ======================= 文本导出 =======================
@@ -817,21 +1015,83 @@ public class LingyinNativePlugin extends Plugin {
     // ======================= 本地媒体 HTTP 服务器 =======================
 
     private void runServer() {
+        int retries = 0;
+        while (retries < 5) {
+            try {
+                serverSocket = new ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"));
+                serverPort = serverSocket.getLocalPort();
+                serverRunning = true;
+                retries = 0;
+                nativeLog("I", "Local media server started on 127.0.0.1:" + serverPort);
+                while (serverRunning) {
+                    final Socket socket = serverSocket.accept();
+                    pool.execute(() -> handleClient(socket));
+                }
+                return;
+            } catch (IOException e) {
+                if (!serverRunning && serverPort > 0) return;
+                retries++;
+                nativeLog("W", "runServer IOException (attempt " + retries + "/5): " + e);
+                try { if (serverSocket != null) serverSocket.close(); } catch (Exception ignored) {}
+                serverSocket = null;
+                try { Thread.sleep(500L * retries); } catch (InterruptedException ie) { return; }
+            }
+        }
+        nativeLog("E", "Local media server exited after 5 consecutive failures");
+    }
+
+    private String resolveCorsOrigin(Map<String, String> headers) {
+        String origin = headers != null ? headers.get("origin") : null;
+        if (origin != null) {
+            String lower = origin.toLowerCase(Locale.ROOT);
+            if (lower.equals("http://localhost")
+                    || lower.equals("https://localhost")
+                    || lower.equals("capacitor://localhost")
+                    || lower.startsWith("http://localhost:")
+                    || lower.startsWith("http://127.0.0.1:")) {
+                return origin;
+            }
+        }
+        return "http://localhost";
+    }
+
+    // 禁止通过本地回环 /file 读取应用私有数据目录（保护数据库与 API Key），仅放行 SAF 导入缓存目录
+    private boolean isBlockedPrivatePath(File file) {
         try {
-            serverSocket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
-            serverPort = serverSocket.getLocalPort();
-            serverRunning = true;
-            nativeLog("I", "Local media server started on 127.0.0.1:" + serverPort);
-            while (serverRunning) {
-                final Socket socket = serverSocket.accept();
-                pool.execute(() -> handleClient(socket));
+            String canon = file.getCanonicalPath();
+            String dataDir = new File(getContext().getApplicationInfo().dataDir).getCanonicalPath();
+            String importsDir = new File(getContext().getCacheDir(), "imports").getCanonicalPath();
+            if (canon.equals(importsDir) || canon.startsWith(importsDir + File.separator)) {
+                return false;
             }
-        } catch (IOException e) {
-            if (serverRunning) {
-                nativeLog("W", "runServer IOException: " + e);
-                // 端口绑定失败时重试一次
-                try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+            if (canon.equals(dataDir) || canon.startsWith(dataDir + File.separator)) {
+                return true;
             }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    // 禁止 /proxy 代理非 HTTP(S) 协议或内网/回环地址（SSRF 防护）
+    private boolean isAllowedProxyUrl(String urlStr) {
+        try {
+            URL u = new URL(urlStr);
+            String proto = u.getProtocol();
+            if (!"http".equalsIgnoreCase(proto) && !"https".equalsIgnoreCase(proto)) return false;
+            String host = u.getHost();
+            if (host == null || host.isEmpty()) return false;
+            String h = host.toLowerCase(Locale.ROOT);
+            if (h.equals("localhost") || h.equals("::1") || h.equals("[::1]") || h.endsWith(".local")) return false;
+            if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("169.254.") || h.startsWith("192.168.") || h.equals("0.0.0.0")) return false;
+            if (h.startsWith("172.")) {
+                String[] segs = h.split("\\.");
+                if (segs.length >= 2) {
+                    int second = Integer.parseInt(segs[1]);
+                    if (second >= 16 && second <= 31) return false;
+                }
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -868,12 +1128,17 @@ public class LingyinNativePlugin extends Plugin {
         return "application/octet-stream";
     }
 
-    private static void sendSimple(OutputStream out, int code, String status, String body) throws IOException {
+    private static void sendSimple(OutputStream out, int code, String status, String body, String corsOrigin) throws IOException {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
-        String head = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + b.length + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
+        String allowOrigin = (corsOrigin == null || corsOrigin.isEmpty()) ? "http://localhost" : corsOrigin;
+        String head = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + b.length + "\r\nAccess-Control-Allow-Origin: " + allowOrigin + "\r\nConnection: close\r\n\r\n";
         out.write(head.getBytes(StandardCharsets.ISO_8859_1));
         out.write(b);
         out.flush();
+    }
+
+    private static void sendSimple(OutputStream out, int code, String status, String body) throws IOException {
+        sendSimple(out, code, status, body, "http://localhost");
     }
 
     private void handleClient(Socket socket) {
@@ -893,6 +1158,7 @@ public class LingyinNativePlugin extends Plugin {
                 int idx = line.indexOf(':');
                 if (idx > 0) headers.put(line.substring(0, idx).trim().toLowerCase(Locale.ROOT), line.substring(idx + 1).trim());
             }
+            String corsOrigin = resolveCorsOrigin(headers);
 
             int qIdx = target.indexOf('?');
             String path = qIdx >= 0 ? target.substring(0, qIdx) : target;
@@ -901,34 +1167,53 @@ public class LingyinNativePlugin extends Plugin {
                 for (String pair : target.substring(qIdx + 1).split("&")) {
                     int eq = pair.indexOf('=');
                     if (eq > 0) {
-                        params.put(URLDecoder.decode(pair.substring(0, eq), "UTF-8"), URLDecoder.decode(pair.substring(eq + 1), "UTF-8"));
+                        try {
+                            params.put(URLDecoder.decode(pair.substring(0, eq), "UTF-8"), URLDecoder.decode(pair.substring(eq + 1), "UTF-8"));
+                        } catch (IllegalArgumentException badEnc) {
+                            sendSimple(out, 400, "Bad Request", "malformed query encoding", corsOrigin);
+                            socket.close();
+                            return;
+                        }
                     }
                 }
             }
 
             if ("/ping".equals(path)) {
-                sendSimple(out, 200, "OK", "lingyin-media-server");
+                sendSimple(out, 200, "OK", "lingyin-media-server", corsOrigin);
                 socket.close();
                 return;
             }
 
             String token = params.get("token");
             if (!serverToken.equals(token)) {
-                sendSimple(out, 403, "Forbidden", "invalid token");
+                sendSimple(out, 403, "Forbidden", "invalid token", corsOrigin);
                 socket.close();
                 return;
             }
 
             if ("/file".equals(path)) {
                 String filePath = params.get("path");
-                if (filePath == null) { sendSimple(out, 400, "Bad Request", "missing path"); socket.close(); return; }
-                serveFile(method, new File(filePath), headers.get("range"), out);
+                if (filePath == null) { sendSimple(out, 400, "Bad Request", "missing path", corsOrigin); socket.close(); return; }
+                File targetFile = new File(filePath);
+                if (isBlockedPrivatePath(targetFile)) {
+                    nativeLog("W", "Blocked private path access: " + filePath);
+                    sendSimple(out, 403, "Forbidden", "private path denied", corsOrigin);
+                    socket.close();
+                    return;
+                }
+                serveFile(method, targetFile, headers.get("range"), out, corsOrigin);
             } else if ("/proxy".equals(path)) {
                 String url = params.get("url");
-                if (url == null) { sendSimple(out, 400, "Bad Request", "missing url"); socket.close(); return; }
-                proxyUrl(method, url, headers, out);
+                if (url == null) { sendSimple(out, 400, "Bad Request", "missing url", corsOrigin); socket.close(); return; }
+                if (!isAllowedProxyUrl(url)) {
+                    nativeLog("W", "Blocked disallowed proxy url: " + url);
+                    sendSimple(out, 403, "Forbidden", "disallowed target", corsOrigin);
+                    socket.close();
+                    return;
+                }
+                proxyUrl(method, url, headers, out, corsOrigin);
             } else {
-                sendSimple(out, 404, "Not Found", "not found");
+                sendSimple(out, 404, "Not Found", "not found", corsOrigin);
             }
             out.flush();
             socket.close();
@@ -941,11 +1226,11 @@ public class LingyinNativePlugin extends Plugin {
         }
     }
 
-    private void serveFile(String method, File file, String range, OutputStream out) throws IOException {
+    private void serveFile(String method, File file, String range, OutputStream out, String corsOrigin) throws IOException {
         nativeLog("I", "serveFile method=" + method + " exists=" + file.exists() + " readable=" + file.canRead() + " size=" + file.length() + " range=" + range + " path=" + file.getAbsolutePath());
         if (!file.exists() || !file.isFile() || !file.canRead()) {
             nativeLog("W", "serveFile 404/403: " + file.getAbsolutePath());
-            sendSimple(out, 404, "Not Found", "file not found");
+            sendSimple(out, 404, "Not Found", "file not found", corsOrigin);
             return;
         }
         long fileLen = file.length();
@@ -975,7 +1260,7 @@ public class LingyinNativePlugin extends Plugin {
             }
         }
         if (start < 0 || start >= fileLen || end < start) {
-            sendSimple(out, 416, "Range Not Satisfiable", "range error");
+            sendSimple(out, 416, "Range Not Satisfiable", "range error", corsOrigin);
             return;
         }
         long length = end - start + 1;
@@ -986,7 +1271,7 @@ public class LingyinNativePlugin extends Plugin {
         head.append("Content-Length: ").append(length).append("\r\n");
         head.append("Accept-Ranges: bytes\r\n");
         if (partial) head.append("Content-Range: bytes ").append(start).append("-").append(end).append("/").append(fileLen).append("\r\n");
-        head.append("Access-Control-Allow-Origin: *\r\n");
+        head.append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\n");
         head.append("Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges\r\n");
         head.append("Cache-Control: no-cache\r\n");
         head.append("Connection: close\r\n\r\n");
@@ -1008,7 +1293,7 @@ public class LingyinNativePlugin extends Plugin {
         out.flush();
     }
 
-    private void proxyUrl(String method, String url, Map<String, String> inHeaders, OutputStream out) throws IOException {
+    private void proxyUrl(String method, String url, Map<String, String> inHeaders, OutputStream out, String corsOrigin) throws IOException {
         HttpURLConnection conn = null;
         try {
             URL u = new URL(url);
@@ -1017,7 +1302,7 @@ public class LingyinNativePlugin extends Plugin {
             // Network.openConnection 仍会套用全局代理）。这里用底层网络 SocketFactory 自建
             // SSLSocket 直连并手动完成 HTTP/1.1，彻底绕过系统代理。
             if (isMediaCdnHost(u.getHost())) {
-                serveCdnDirect(method, url, inHeaders, out);
+                serveCdnDirect(method, url, inHeaders, out, corsOrigin);
                 return;
             }
             conn = openRaw(url, true);
@@ -1035,7 +1320,7 @@ public class LingyinNativePlugin extends Plugin {
             if (range != null) conn.setRequestProperty("Range", range);
             int code = conn.getResponseCode();
             if (code >= 400) {
-                sendSimple(out, 502, "Bad Gateway", "upstream " + code);
+                sendSimple(out, 502, "Bad Gateway", "upstream " + code, corsOrigin);
                 return;
             }
             String contentType = conn.getContentType();
@@ -1047,24 +1332,26 @@ public class LingyinNativePlugin extends Plugin {
             if (contentLength >= 0) head.append("Content-Length: ").append(contentLength).append("\r\n");
             if (contentRange != null) head.append("Content-Range: ").append(contentRange).append("\r\n");
             head.append("Accept-Ranges: bytes\r\n");
-            head.append("Access-Control-Allow-Origin: *\r\n");
+            head.append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\n");
             head.append("Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges\r\n");
             head.append("Connection: close\r\n\r\n");
             out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+            out.flush();
             if (!"HEAD".equals(method)) {
                 InputStream is = conn.getInputStream();
                 byte[] buf = new byte[64 * 1024];
+                boolean firstChunk = true;
                 int n;
                 while ((n = is.read(buf)) > 0) {
                     out.write(buf, 0, n);
-                    out.flush();
+                    if (firstChunk) { out.flush(); firstChunk = false; }
                 }
                 try { is.close(); } catch (Exception ignored) {}
             }
             out.flush();
         } catch (IOException e) {
             nativeLog("W", "proxy error url=" + url + " err=" + e);
-            try { sendSimple(out, 502, "Bad Gateway", "proxy error: " + e.getMessage()); } catch (Exception ignored) {}
+            try { sendSimple(out, 502, "Bad Gateway", "proxy error: " + e.getMessage(), corsOrigin); } catch (Exception ignored) {}
         } finally {
             if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
         }
@@ -1141,26 +1428,10 @@ public class LingyinNativePlugin extends Plugin {
             }
         }
         if (sawEperm) {
-            ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
-            boolean processBindOk = false;
-            if (cm != null) {
-                for (Network dn : dns) {
-                    try {
-                        if (cm.bindProcessToNetwork(dn)) {
-                            processBindOk = true;
-                            break;
-                        }
-                    } catch (Exception ignored) {
-                    } finally {
-                        try { cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
-                    }
-                }
-            }
-            if (!processBindOk) {
-                directBindBlockedUntil = System.currentTimeMillis() + 5 * 60 * 1000L;
-                nativeLog("I", "CDN direct bind blocked by OS (EPERM), switching to pooled default network");
-                return true;
-            }
+            // 不再使用进程级 bindProcessToNetwork（并发下会干扰同进程走 VPN 的 API 请求）
+            directBindBlockedUntil = System.currentTimeMillis() + 5 * 60 * 1000L;
+            nativeLog("I", "CDN direct bind blocked by OS (EPERM), switching to pooled default network");
+            return true;
         }
         return false;
     }
@@ -1221,7 +1492,7 @@ public class LingyinNativePlugin extends Plugin {
      * 走默认网络（含 VPN TUN / 域名分流 / HTTP/2 & Keep-Alive 连接池 / TLS 会话复用）代理 CDN 音频。
      * 返回 true 表示已处理（或响应头已发出）；返回 false 表示发头前即失败，可退回原始直连兜底。
      */
-    private boolean serveCdnPooled(String method, String url, Map<String, String> inHeaders, OutputStream out) {
+    private boolean serveCdnPooled(String method, String url, Map<String, String> inHeaders, OutputStream out, String corsOrigin) {
         HttpURLConnection conn = null;
         boolean headersSent = false;
         boolean keepAliveSafe = false;
@@ -1243,7 +1514,7 @@ public class LingyinNativePlugin extends Plugin {
                 drainQuietly(conn.getErrorStream());
                 keepAliveSafe = true;
                 if (code == 404 || code == 416) {
-                    sendSimple(out, code, code == 404 ? "Not Found" : "Range Not Satisfiable", "upstream " + code);
+                    sendSimple(out, code, code == 404 ? "Not Found" : "Range Not Satisfiable", "upstream " + code, corsOrigin);
                     return true;
                 }
                 return false;
@@ -1257,7 +1528,7 @@ public class LingyinNativePlugin extends Plugin {
             if (cl >= 0) head.append("Content-Length: ").append(cl).append("\r\n");
             if (cr != null) head.append("Content-Range: ").append(cr).append("\r\n");
             head.append("Accept-Ranges: bytes\r\n");
-            head.append("Access-Control-Allow-Origin: *\r\n");
+            head.append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\n");
             head.append("Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges\r\n");
             head.append("Connection: close\r\n\r\n");
             out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
@@ -1266,11 +1537,12 @@ public class LingyinNativePlugin extends Plugin {
             if (!"HEAD".equals(method)) {
                 InputStream is = conn.getInputStream();
                 byte[] buf = new byte[32 * 1024];
+                boolean firstChunk = true;
                 int n;
                 try {
                     while ((n = is.read(buf)) > 0) {
                         out.write(buf, 0, n);
-                        out.flush();
+                        if (firstChunk) { out.flush(); firstChunk = false; }
                     }
                     keepAliveSafe = true;
                 } finally {
@@ -1395,32 +1667,8 @@ public class LingyinNativePlugin extends Plugin {
                             try { if (cand != null) cand.close(); } catch (Exception ignored) {}
                         }
                     }
-                    if (raw == null) {
-                        // 二次尝试：临时把进程默认网络切到候选底层网络建立 Socket（finally 立即恢复默认网络）
-                        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
-                        if (cm != null) {
-                            for (Network dn : findDirectNetworks()) {
-                                Socket cand = null;
-                                try {
-                                    if (!cm.bindProcessToNetwork(dn)) {
-                                        nativeLog("W", "CDN bindProcessToNetwork refused net=" + dn);
-                                        continue;
-                                    }
-                                    cand = new Socket();
-                                    cand.connect(new java.net.InetSocketAddress(realAddr, port), 5000);
-                                    raw = cand;
-                                    nativeLog("I", "CDN connected via bindProcessToNetwork net=" + dn + " addr=" + realAddr.getHostAddress() + ":" + port);
-                                    break;
-                                } catch (Exception pex) {
-                                    nativeLog("W", "CDN bindProcessToNetwork connect failed net=" + dn + " err=" + pex);
-                                } finally {
-                                    try { if (cand != null && raw != cand) cand.close(); } catch (Exception ignored) {}
-                                    try { cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
-                                }
-                            }
-                        }
-                    }
                     if (raw == null && sawEperm) {
+                        // 避免调用进程级 bindProcessToNetwork 污染并发中的 VPN API 请求；缓存禁止直连标记并平滑回退默认网络
                         directBindBlockedUntil = System.currentTimeMillis() + 5 * 60 * 1000L;
                     }
                 }
@@ -1612,14 +1860,14 @@ public class LingyinNativePlugin extends Plugin {
         throw new IOException("cannot resolve " + host);
     }
 
-    private void serveCdnDirect(String method, String url, Map<String, String> inHeaders, OutputStream out) throws IOException {
+    private void serveCdnDirect(String method, String url, Map<String, String> inHeaders, OutputStream out, String corsOrigin) throws IOException {
         if (shouldUsePooledDefaultForCdn() || probeDirectBindBlocked()) {
-            if (serveCdnPooled(method, url, inHeaders, out)) return;
+            if (serveCdnPooled(method, url, inHeaders, out, corsOrigin)) return;
         }
-        serveCdnRawDirect(method, url, inHeaders, out);
+        serveCdnRawDirect(method, url, inHeaders, out, corsOrigin);
     }
 
-    private void serveCdnRawDirect(String method, String url, Map<String, String> inHeaders, OutputStream out) throws IOException {
+    private void serveCdnRawDirect(String method, String url, Map<String, String> inHeaders, OutputStream out, String corsOrigin) throws IOException {
         DirectResponse resp = null;
         boolean headersSent = false;
         long t0 = System.currentTimeMillis();
@@ -1627,7 +1875,7 @@ public class LingyinNativePlugin extends Plugin {
             resp = openDirectHttps(url, inHeaders.get("range"), null, null, method);
             nativeLog("I", "CDN raw direct status=" + resp.status + " ttfbMs=" + (System.currentTimeMillis() - t0) + " host=" + new URL(url).getHost());
             if (resp.status >= 400) {
-                sendSimple(out, 502, "Bad Gateway", "upstream " + resp.status);
+                sendSimple(out, 502, "Bad Gateway", "upstream " + resp.status, corsOrigin);
                 return;
             }
             String ct = resp.headers.get("content-type");
@@ -1640,7 +1888,7 @@ public class LingyinNativePlugin extends Plugin {
             if (cl != null) head.append("Content-Length: ").append(cl).append("\r\n");
             if (cr != null) head.append("Content-Range: ").append(cr).append("\r\n");
             head.append("Accept-Ranges: bytes\r\n");
-            head.append("Access-Control-Allow-Origin: *\r\n");
+            head.append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\n");
             head.append("Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges\r\n");
             head.append("Connection: close\r\n\r\n");
             out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
@@ -1650,6 +1898,7 @@ public class LingyinNativePlugin extends Plugin {
                 String te = resp.headers.get("transfer-encoding");
                 boolean chunked = te != null && te.toLowerCase(Locale.ROOT).contains("chunked");
                 byte[] buf = new byte[32 * 1024];
+                boolean firstChunk = true;
                 if (chunked) {
                     while (true) {
                         String sizeLine = readLine(resp.body);
@@ -1668,7 +1917,7 @@ public class LingyinNativePlugin extends Plugin {
                             int n = resp.body.read(buf, 0, (int) Math.min(buf.length, remaining));
                             if (n <= 0) break;
                             out.write(buf, 0, n);
-                            out.flush();
+                            if (firstChunk) { out.flush(); firstChunk = false; }
                             remaining -= n;
                         }
                         readLine(resp.body);
@@ -1681,21 +1930,21 @@ public class LingyinNativePlugin extends Plugin {
                             int n = resp.body.read(buf, 0, (int) Math.min(buf.length, remaining));
                             if (n <= 0) break;
                             out.write(buf, 0, n);
-                            out.flush();
+                            if (firstChunk) { out.flush(); firstChunk = false; }
                             remaining -= n;
                         }
                     } else {
                         int n;
                         while ((n = resp.body.read(buf)) > 0) {
                             out.write(buf, 0, n);
-                            out.flush();
+                            if (firstChunk) { out.flush(); firstChunk = false; }
                         }
                     }
                 } else {
                     int n;
                     while ((n = resp.body.read(buf)) > 0) {
                         out.write(buf, 0, n);
-                        out.flush();
+                        if (firstChunk) { out.flush(); firstChunk = false; }
                     }
                 }
                 out.flush();
@@ -1703,7 +1952,7 @@ public class LingyinNativePlugin extends Plugin {
         } catch (Exception e) {
             nativeLog("W", "CDN raw direct error url=" + url + " err=" + e);
             if (!headersSent) {
-                try { sendSimple(out, 502, "Bad Gateway", "proxy error: " + e.getMessage()); } catch (Exception ignored) {}
+                try { sendSimple(out, 502, "Bad Gateway", "proxy error: " + e.getMessage(), corsOrigin); } catch (Exception ignored) {}
             }
         } finally {
             if (resp != null) resp.close();

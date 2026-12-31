@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { calculateWorkProgress } from '../../../electron/db.js'
+import { calculateWorkProgress } from '../../bridge/db.js'
 
 describe('calculateWorkProgress 收听进度精准计算', () => {
   it('单曲目作品听了 90% 时，进度正确显示为 90%', () => {

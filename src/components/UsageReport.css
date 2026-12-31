@@ -635,7 +635,6 @@
 /* ===== Time period chart ===== */
 .time-period-card {
   background: var(--bg-glass);
-  backdrop-filter: blur(20px);
   border: 1px solid var(--card-border);
   border-radius: var(--radius-xl);
   padding: 28px;
@@ -685,14 +684,17 @@
   height: 100%;
   background: var(--accent-gradient);
   border-radius: var(--radius-md);
-  width: 0;
-  animation: barGrowHorizontal 1s var(--ease-smooth, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
-  transition: width 0.5s ease;
+  transform-origin: left center;
+  animation: barGrowHorizontal 0.8s var(--ease-smooth, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+  transition: transform 0.5s ease;
 }
 
 @keyframes barGrowHorizontal {
   from {
-    width: 0;
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 
@@ -709,7 +711,6 @@
 /* ===== Chart card ===== */
 .chart-card {
   background: var(--bg-glass);
-  backdrop-filter: blur(20px);
   border: 1px solid var(--card-border);
   border-radius: var(--radius-xl);
   padding: 28px;

@@ -102,13 +102,30 @@ export function useBookmarks({ showToast } = {}) {
     }
   }, [showToast])
 
-  const hasBookmarkAtTime = useCallback((workId, audioPath, time, tolerance = 1) => {
-    return bookmarks.some(b =>
-      b.workId === workId &&
-      b.audioPath === audioPath &&
-      Math.abs(b.time - time) <= tolerance
-    )
+  const bookmarksByTrack = useMemo(() => {
+    const map = new Map()
+    for (const b of bookmarks) {
+      if (!b || !b.workId || !b.audioPath) continue
+      const key = `${b.workId}::${b.audioPath}`
+      let list = map.get(key)
+      if (!list) {
+        list = []
+        map.set(key, list)
+      }
+      list.push(b)
+    }
+    return map
   }, [bookmarks])
+
+  const hasBookmarkAtTime = useCallback((workId, audioPath, time, tolerance = 1) => {
+    if (!workId || !audioPath) return false
+    const list = bookmarksByTrack.get(`${workId}::${audioPath}`)
+    if (!list || list.length === 0) return false
+    for (let i = 0; i < list.length; i++) {
+      if (Math.abs(list[i].time - time) <= tolerance) return true
+    }
+    return false
+  }, [bookmarksByTrack])
 
   return {
     bookmarks,

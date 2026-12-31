@@ -405,11 +405,14 @@
   position: absolute;
   top: 0;
   left: 0;
+  width: 100%;
   height: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
   background: linear-gradient(90deg, var(--accent-primary, #c96442), var(--accent-secondary, #e07b53));
   border-radius: 3px;
   box-shadow: 0 0 12px rgba(201, 100, 66, 0.5);
-  transition: width 0.1s linear;
+  transition: transform 0.1s linear;
 }
 
 .immersive-progress-thumb {
@@ -460,15 +463,13 @@
 
 .immersive-ctrl-btn {
   border: none;
-  background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.14);
   color: #fff;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, transform 0.2s ease, color 0.2s ease;
   position: relative;
 }
 
@@ -854,26 +855,26 @@
 
 .aura-blob {
   position: absolute;
-  width: 55vw;
-  height: 55vw;
-  max-width: 650px;
-  max-height: 650px;
+  width: 68vw;
+  height: 68vw;
+  max-width: 780px;
+  max-height: 780px;
   border-radius: 50%;
-  filter: blur(80px);
   pointer-events: none;
+  will-change: transform;
 }
 
 .aura-blob.aura-left {
-  top: 15%;
-  left: -15%;
-  background: radial-gradient(circle, rgba(201, 100, 66, 0.35) 0%, rgba(201, 100, 66, 0) 70%);
+  top: 12%;
+  left: -18%;
+  background: radial-gradient(circle, rgba(201, 100, 66, 0.28) 0%, rgba(201, 100, 66, 0.12) 38%, rgba(201, 100, 66, 0) 72%);
   animation: float-left 12s infinite alternate ease-in-out;
 }
 
 .aura-blob.aura-right {
-  bottom: 15%;
-  right: -15%;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.3) 0%, rgba(236, 72, 153, 0) 70%);
+  bottom: 12%;
+  right: -18%;
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.24) 0%, rgba(236, 72, 153, 0.1) 38%, rgba(236, 72, 153, 0) 72%);
   animation: float-right 14s infinite alternate ease-in-out;
 }
 

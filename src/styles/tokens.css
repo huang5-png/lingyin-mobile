@@ -106,7 +106,19 @@
   .discover-wrapper,
   .library-main,
   .discover-main,
-  .detail-close-btn {
+  .detail-close-btn,
+  .discover-work-card,
+  .work-hero,
+  .audio-list-section,
+  .usage-report .metric-card,
+  .usage-report .chart-card,
+  .usage-report .ranking-card,
+  .usage-report .insight-card,
+  .usage-report .work-row,
+  .usage-report .range-tabs,
+  .usage-report .export-btn,
+  .usage-report .refresh-btn,
+  .usage-report .period-nav-btn {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

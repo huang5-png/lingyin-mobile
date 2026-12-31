@@ -248,10 +248,10 @@
 
 @keyframes chWave {
   from {
-    height: 3px;
+    transform: scaleY(0.25);
   }
   to {
-    height: 12px;
+    transform: scaleY(1);
   }
 }
 

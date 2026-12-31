@@ -1143,7 +1143,6 @@
 .work-list.virtual-scroll {
   overflow-y: auto;
   overflow-x: hidden;
-  will-change: transform;
 }
 
 .virtual-spacer {
@@ -1154,12 +1153,15 @@
 
 .virtual-content {
   pointer-events: auto;
-  will-change: transform;
 }
 
 .work-list.virtual-scroll .work-card {
   margin-bottom: 0;
   height: 240px;
+}
+
+.work-list.virtual-scroll .discover-work-card {
+  margin-bottom: 0;
 }
 
 .work-list.virtual-scroll .work-item.row {

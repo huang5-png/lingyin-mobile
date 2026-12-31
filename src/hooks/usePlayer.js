@@ -11,6 +11,7 @@ export function usePlayer({
   settings,
   playerRef,
   showToast,
+  readSubtitleCached,
   findMatchedSubtitles,
   detectSubtitleLanguagesAsync,
   loadSavedSubtitle,
@@ -23,6 +24,8 @@ export function usePlayer({
   advanceQueue,
   recordHistoryIfNeeded,
   handleSelectAudioRef: externalHandleSelectAudioRef,
+  playingWorkRef: externalPlayingWorkRef,
+  currentAudioRef: externalCurrentAudioRef,
 }) {
   const [playingWork, setPlayingWork] = useState(null)
   const [currentAudio, setCurrentAudio] = useState(null)
@@ -37,8 +40,10 @@ export function usePlayer({
   // 避免用 setInterval 轮询导致切歌后旧定时器把新曲跳转走
   const [pendingSeek, setPendingSeek] = useState(null)
 
-  const playingWorkRef = useRef(null)
-  const currentAudioRef = useRef(null)
+  const internalPlayingWorkRef = useRef(null)
+  const internalCurrentAudioRef = useRef(null)
+  const playingWorkRef = externalPlayingWorkRef || internalPlayingWorkRef
+  const currentAudioRef = externalCurrentAudioRef || internalCurrentAudioRef
   // 每次选曲递增，用于丢弃过期的字幕/进度异步结果
   const selectionSeqRef = useRef(0)
   const lastSaveTimeRef = useRef(0)
@@ -102,7 +107,9 @@ export function usePlayer({
       if (selectedIndex >= 0 && updatedOptions[selectedIndex]) {
         try {
           const sub = updatedOptions[selectedIndex]
-          const content = await window.electronAPI.readFile(sub.file.path, 'utf-8')
+          const content = readSubtitleCached
+            ? await readSubtitleCached(sub.file.path)
+            : await window.electronAPI.readFile(sub.file.path, 'utf-8')
           if (isStale()) return
           if (content) {
             const ext = getExtension(sub.file.name)
@@ -143,6 +150,7 @@ export function usePlayer({
     },
     [
       selectedWork,
+      readSubtitleCached,
       findMatchedSubtitles,
       detectSubtitleLanguagesAsync,
       loadSavedSubtitle,

@@ -97,6 +97,7 @@ function pathDirname(p) {
 // ==================== 原生下载队列（对齐电脑版主进程 download:* 语义） ====================
 
 const downloadQueue = []
+const MAX_DOWNLOAD_HISTORY = 100
 let activeDownloadTask = null
 let taskIdCounter = 0
 let nativeDownloadSeq = 0
@@ -106,8 +107,31 @@ function generateTaskId() {
   taskIdCounter++
   return `task_${Date.now()}_${taskIdCounter}`
 }
+function cloneTask(task) {
+  if (!task) return null
+  return {
+    ...task,
+    files: Array.isArray(task.files) ? task.files.map((f) => ({ ...f })) : [],
+  }
+}
 function downloadSnapshot() {
-  return JSON.parse(JSON.stringify({ queue: downloadQueue, active: activeDownloadTask }))
+  return {
+    active: cloneTask(activeDownloadTask),
+    // queue 不重复包含当前正在执行的 active 任务，同时保留已完成/失败/取消任务供查看与重试
+    queue: downloadQueue
+      .filter((t) => !activeDownloadTask || t.id !== activeDownloadTask.id)
+      .map(cloneTask),
+  }
+}
+function pruneDownloadHistory() {
+  if (downloadQueue.length <= MAX_DOWNLOAD_HISTORY) return
+  for (let i = 0; i < downloadQueue.length && downloadQueue.length > MAX_DOWNLOAD_HISTORY; i++) {
+    const t = downloadQueue[i]
+    if (t !== activeDownloadTask && (t.status === 'completed' || t.status === 'cancelled')) {
+      downloadQueue.splice(i, 1)
+      i--
+    }
+  }
 }
 function broadcastDownloadState() {
   emit('download:state', downloadSnapshot())
@@ -168,9 +192,10 @@ async function runNativeDownload(task, file, fileIndex) {
 
 async function processDownloadQueue() {
   if (activeDownloadTask) return
-  if (downloadQueue.length === 0) return
+  // 查找下一个等待中的任务，不从 downloadQueue 移除，确保完成/失败/取消后仍可查看、重试或手动清理
+  const task = downloadQueue.find((t) => t.status === 'queued')
+  if (!task) return
 
-  const task = downloadQueue.shift()
   activeDownloadTask = task
   task.status = 'downloading'
   task._cancelRequested = false
@@ -243,6 +268,7 @@ async function processDownloadQueue() {
   }
 
   activeDownloadTask = null
+  pruneDownloadHistory()
   broadcastDownloadState()
   setTimeout(() => { processDownloadQueue() }, 0)
 }
@@ -374,7 +400,7 @@ const ASMR_HEADERS = {
   'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
 }
 
-async function asmrGet(url, retries = 4) {
+async function asmrGet(url, retries = 3) {
   let lastError = null
   for (let attempt = 0; attempt < retries; attempt++) {
     try {
@@ -400,18 +426,12 @@ const DLSITE_BASE = 'https://www.dlsite.com'
 const DLSITE_SEARCH = 'https://www.dlsite.com/maniax/fsr/=/language/jp/sex_category%5B0%5D/male/keyword/'
 const DLSITE_DETAIL = 'https://www.dlsite.com/maniax/work/=/product_id/'
 
-// cheerio 仅 DLsite 刮削时使用（体积较大）：动态加载，不进入首屏主包
-let cheerioLoader = null
-function loadCheerio() {
-  if (!cheerioLoader) {
-    cheerioLoader = import('cheerio')
-      .then((m) => m.default || m)
-      .catch((e) => {
-        cheerioLoader = null
-        throw e
-      })
+// 使用 WebView / 浏览器原生 DOMParser 解析 DLsite HTML，彻底移除 277KB cheerio 依赖
+function parseHtmlDoc(html) {
+  if (typeof DOMParser !== 'undefined') {
+    return new DOMParser().parseFromString(String(html || ''), 'text/html')
   }
-  return cheerioLoader
+  return null
 }
 
 function extractRJCode(text) {
@@ -444,15 +464,17 @@ async function dlsiteSearch(query) {
     }
     const url = DLSITE_SEARCH + encodeURIComponent(query) + '/.html'
     const response = await dlsiteFetch(url)
-    const cheerio = await loadCheerio()
-    const $ = cheerio.load(response.data || '')
+    const doc = parseHtmlDoc(response.data)
+    if (!doc) return []
     const results = []
-    $('.search_result_img_box').each((i, el) => {
-      if (i >= 10) return
-      const $el = $(el)
-      const link = $el.find('a').attr('href') || ''
-      const img = $el.find('img').attr('src') || $el.find('img').attr('data-src') || ''
-      const title = $el.find('img').attr('alt') || ''
+    const boxes = doc.querySelectorAll('.search_result_img_box')
+    for (let i = 0; i < boxes.length && results.length < 10; i++) {
+      const box = boxes[i]
+      const linkEl = box.querySelector('a')
+      const imgEl = box.querySelector('img')
+      const link = linkEl?.getAttribute('href') || ''
+      const img = imgEl?.getAttribute('src') || imgEl?.getAttribute('data-src') || ''
+      const title = imgEl?.getAttribute('alt') || ''
       const m = link.match(/(RJ\d+)/)
       if (m) {
         results.push({
@@ -462,7 +484,7 @@ async function dlsiteSearch(query) {
           url: link.startsWith('http') ? link : DLSITE_BASE + link,
         })
       }
-    })
+    }
     return results
   } catch (e) {
     console.warn('[DLsite] 搜索失败:', e?.message)
@@ -474,35 +496,39 @@ async function dlsiteGetDetail(rjCode) {
   try {
     const url = DLSITE_DETAIL + rjCode + '.html'
     const response = await dlsiteFetch(url)
-    const cheerio = await loadCheerio()
-    const $ = cheerio.load(response.data || '')
-    const title = $('h1#work_name').text().trim()
-    const cover = $('meta[property="og:image"]').attr('content') || ''
+    const doc = parseHtmlDoc(response.data)
+    if (!doc) return null
+    const title = (doc.querySelector('h1#work_name')?.textContent || '').trim()
+    const cover = doc.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
     let rating = 0
-    const ratingEl = $('.rating_total strong')
-    if (ratingEl.length) rating = parseFloat(ratingEl.text().trim()) || 0
+    const ratingEl = doc.querySelector('.rating_total strong')
+    if (ratingEl) rating = parseFloat((ratingEl.textContent || '').trim()) || 0
     const tags = []
-    $('a[href*="/genre/"]').each((i, el) => {
-      const tag = $(el).text().trim()
+    doc.querySelectorAll('a[href*="/genre/"]').forEach((el) => {
+      const tag = (el.textContent || '').trim()
       if (tag && tags.length < 20 && !tags.includes(tag)) tags.push(tag)
     })
     const cvs = []
-    $('th:contains("声優"), th:contains("声优")').next('td').find('a').each((i, el) => {
-      const cv = $(el).text().trim()
-      if (cv && !cvs.includes(cv)) cvs.push(cv)
+    doc.querySelectorAll('th').forEach((th) => {
+      const txt = (th.textContent || '').trim()
+      if (txt.includes('声優') || txt.includes('声优')) {
+        const td = th.nextElementSibling
+        if (td) {
+          td.querySelectorAll('a').forEach((a) => {
+            const cv = (a.textContent || '').trim()
+            if (cv && !cvs.includes(cv)) cvs.push(cv)
+          })
+        }
+      }
     })
     if (cvs.length === 0) {
-      $('.work_outline td a[href*="voice_by"]').each((i, el) => {
-        const cv = $(el).text().trim()
+      doc.querySelectorAll('.work_outline td a[href*="voice_by"]').forEach((a) => {
+        const cv = (a.textContent || '').trim()
         if (cv && !cvs.includes(cv)) cvs.push(cv)
       })
     }
-    let circle = ''
-    const circleEl = $('span.maker_name a')
-    if (circleEl.length) circle = circleEl.first().text().trim()
-    let description = ''
-    const descEl = $('.work_parts_container')
-    if (descEl.length) description = descEl.text().trim().slice(0, 500)
+    const circle = (doc.querySelector('span.maker_name a')?.textContent || '').trim()
+    const description = (doc.querySelector('.work_parts_container')?.textContent || '').trim().slice(0, 500)
     return {
       rjCode, title,
       cover: cover.startsWith('//') ? 'https:' + cover : cover,
@@ -717,6 +743,30 @@ export const mobileAPI = {
       }))
     } catch (e) {
       return []
+    }
+  },
+  // 原生单次递归目录扫描（一次跨桥同时返回音频、字幕、台本、画集图片，消除 3 次重复递归扫盘）
+  scanWorkDir: async (dirPath) => {
+    if (!isNative() || !dirPath) return null
+    try {
+      const res = await Native.scanWorkDir({ path: dirPath })
+      if (!res || !Array.isArray(res.audioFiles)) return null
+      const mapItem = (f) => ({
+        name: f.name,
+        path: f.path,
+        relativePath: f.relativePath || f.name,
+        isDirectory: false,
+        size: f.size || 0,
+        mtime: new Date(f.mtime || 0),
+      })
+      return {
+        audioFiles: res.audioFiles.map(mapItem),
+        subtitleFiles: (res.subtitleFiles || []).map(mapItem),
+        scriptFiles: (res.scriptFiles || []).map(mapItem),
+        imageFiles: (res.imageFiles || []).map(mapItem),
+      }
+    } catch (_) {
+      return null
     }
   },
   readFile: async (filePath, encoding = 'utf-8') => {
@@ -1010,6 +1060,18 @@ export const mobileAPI = {
   onMiniPlayerStateUpdate: () => () => {}, onMiniPlayerTogglePlay: () => () => {},
   onMiniPlayerPrevTrack: () => () => {}, onMiniPlayerNextTrack: () => () => {},
 
+  // ----- Android 原生前台媒体服务与音频焦点 -----
+  nativeMediaUpdate: async (state) => {
+    if (!isNative()) return false
+    try {
+      await Native.updateMediaPlayback(state || {})
+      return true
+    } catch (_) {
+      return false
+    }
+  },
+  onNativeMediaAction: subscribe('native:mediaAction'),
+
   // ----- 版本与更新 -----
   prewarmCdn: (urls) => {
     if (!isNative()) return Promise.resolve(false)
@@ -1060,6 +1122,11 @@ export async function installMobileBridge() {
       await Native.addListener('downloadProgress', onNativeProgress)
     } catch (e) {
       console.warn('[Bridge] 注册下载进度监听失败:', e)
+    }
+    try {
+      await Native.addListener('mediaAction', (payload) => emit('native:mediaAction', payload))
+    } catch (e) {
+      console.warn('[Bridge] 注册原生媒体控制事件失败:', e)
     }
   }
 

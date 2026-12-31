@@ -87,6 +87,12 @@ export function useOnlineWork({ showToast, selectedWork, playingWork, audioFiles
   }, [])
 
   const loadingWorkIdRef = useRef(null)
+  const selectedWorkRef = useRef(selectedWork)
+  const playingWorkRef = useRef(playingWork)
+  const loadedAudioFilesRef = useRef(loadedAudioFiles)
+  selectedWorkRef.current = selectedWork
+  playingWorkRef.current = playingWork
+  loadedAudioFilesRef.current = loadedAudioFiles
   // 本次运行内成功加载过的在线作品缓存：onlineId -> { work, audioFiles, subtitleFiles }
   // 退出详情/切走标签页后再点开同一作品时直接恢复曲目列表，不依赖再次请求 tracks，
   // 也不会清空 currentAudio 把正在播放的音频停掉。
@@ -103,13 +109,16 @@ export function useOnlineWork({ showToast, selectedWork, playingWork, audioFiles
         // 不清空 currentAudio。旧逻辑每次点卡片（包括退出页面后回来再点同一个作品）都会
         // 先把 audioFiles 清空、currentAudio 置空，播放器随之消失；若此时 tracks 接口抖动失败，
         // 曲目列表只剩"加载失败"，而重试按钮又把点击事件误当作品参数传入，彻底无法再选其它音轨。
+        const curSelected = selectedWorkRef.current
+        const curLoadedAudios = loadedAudioFilesRef.current
+        const curPlaying = playingWorkRef.current
         const sameWorkAlreadyLoaded =
-          selectedWork?.isOnline &&
-          String(normalizeOnlineId(selectedWork)) === cacheKey &&
-          !selectedWork._loadingTracks &&
-          !selectedWork._tracksError &&
-          Array.isArray(loadedAudioFiles) &&
-          loadedAudioFiles.length > 0
+          curSelected?.isOnline &&
+          String(normalizeOnlineId(curSelected)) === cacheKey &&
+          !curSelected._loadingTracks &&
+          !curSelected._tracksError &&
+          Array.isArray(curLoadedAudios) &&
+          curLoadedAudios.length > 0
         if (sameWorkAlreadyLoaded) return
 
         const cached = onlineWorkCacheRef.current.get(cacheKey)
@@ -124,8 +133,8 @@ export function useOnlineWork({ showToast, selectedWork, playingWork, audioFiles
         }
 
         const isSamePlayingWork =
-          playingWork?.isOnline &&
-          String(normalizeOnlineId(playingWork)) === cacheKey
+          curPlaying?.isOnline &&
+          String(normalizeOnlineId(curPlaying)) === cacheKey
 
         loadingWorkIdRef.current = clickedWorkId
 
@@ -223,7 +232,7 @@ export function useOnlineWork({ showToast, selectedWork, playingWork, audioFiles
         )
       }
     },
-    [extractAudiosFromTracks, selectedWork, playingWork, loadedAudioFiles, setSelectedWork, setAudioFiles, setCurrentAudio, setCurrentCues, setCurrentTime, setDuration, setAllSubtitleFiles, setSubtitleOptions, setSelectedSubtitleIndex],
+    [extractAudiosFromTracks, setSelectedWork, setAudioFiles, setCurrentAudio, setCurrentCues, setCurrentTime, setDuration, setAllSubtitleFiles, setSubtitleOptions, setSelectedSubtitleIndex],
   )
 
   // 恢复已加载过的在线作品详情与曲目列表（用于点击底部播放器封面、队列切换等不打断当前播放的场景）
@@ -233,13 +242,15 @@ export function useOnlineWork({ showToast, selectedWork, playingWork, audioFiles
       if (workId === null) return
       const cacheKey = String(workId)
 
+      const curSelected = selectedWorkRef.current
+      const curLoadedAudios = loadedAudioFilesRef.current
       const sameWorkAlreadyLoaded =
-        selectedWork?.isOnline &&
-        String(normalizeOnlineId(selectedWork)) === cacheKey &&
-        !selectedWork._loadingTracks &&
-        !selectedWork._tracksError &&
-        Array.isArray(loadedAudioFiles) &&
-        loadedAudioFiles.length > 0
+        curSelected?.isOnline &&
+        String(normalizeOnlineId(curSelected)) === cacheKey &&
+        !curSelected._loadingTracks &&
+        !curSelected._tracksError &&
+        Array.isArray(curLoadedAudios) &&
+        curLoadedAudios.length > 0
       if (sameWorkAlreadyLoaded) return
 
       const cached = onlineWorkCacheRef.current.get(cacheKey)
@@ -290,7 +301,7 @@ export function useOnlineWork({ showToast, selectedWork, playingWork, audioFiles
         )
       }
     },
-    [extractAudiosFromTracks, selectedWork, loadedAudioFiles, setSelectedWork, setAudioFiles, setAllSubtitleFiles],
+    [extractAudiosFromTracks, setSelectedWork, setAudioFiles, setAllSubtitleFiles],
   )
 
   // 重新加载在线作品 tracks

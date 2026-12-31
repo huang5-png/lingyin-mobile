@@ -66,6 +66,13 @@ const DiscoverLayout = memo(function DiscoverLayout({
   onSeekToChapter,
   onAddCustomChapter,
   onDeleteCustomChapter,
+  // 声态异构变体相关
+  variantAnalysis = null,
+  collapseVariants = true,
+  onToggleCollapseVariants = null,
+  onHotSwapVariant = null,
+  // 声优星盘与全局搜索
+  onOpenSeiyuuProfile = null,
   // 双耳声场相关
   audioElement = null,
 }) {
@@ -126,6 +133,13 @@ const DiscoverLayout = memo(function DiscoverLayout({
                 onPlayNext={onPlayNext}
                 isFavorite={isFavorite}
                 onToggleFavorite={onToggleFavorite}
+                allWorks={allWorks}
+                onSelectWork={onSelectWork}
+                onOpenSeiyuuProfile={onOpenSeiyuuProfile}
+                variantAnalysis={variantAnalysis}
+                collapseVariants={collapseVariants}
+                onToggleCollapseVariants={onToggleCollapseVariants}
+                onHotSwapVariant={onHotSwapVariant}
               />
             </div>
           </div>

@@ -175,28 +175,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   contain: paint;
-  text-rendering: optimizeLegibility;
   -webkit-text-size-adjust: 100%;
   position: relative;
   letter-spacing: 0.005em;
   transition: background-color var(--transition-normal), color var(--transition-normal);
   font-weight: 400;
-}
-
-body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--bg-primary);
-  pointer-events: none;
-  z-index: 0;
-}
-
-[data-theme="dark"] body::before {
-  background: var(--bg-primary);
 }
 
 #root {
@@ -212,6 +195,7 @@ body::before {
 }
 
 .work-item,
+.discover-work-card,
 .playlist-item-row,
 .rp-item,
 .audio-item,
@@ -221,8 +205,9 @@ body::before {
   contain-intrinsic-size: auto 48px;
 }
 
-.work-item.card {
-  contain-intrinsic-size: 200px 240px;
+.work-item.card,
+.discover-work-card {
+  contain-intrinsic-size: 200px 260px;
 }
 
 .scrollbar-hide {
@@ -283,7 +268,7 @@ button {
   border: none;
   background: none;
   color: inherit;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 button:hover {
@@ -305,8 +290,7 @@ input, textarea, select {
   border-radius: var(--radius-md);
   padding: 8px 12px;
   outline: none;
-  transition: all var(--transition-fast);
-  backdrop-filter: blur(10px);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
   box-shadow: var(--shadow-sm);
 }
 

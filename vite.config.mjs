@@ -13,12 +13,15 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  test: {
+    include: ['src/**/*.{test,spec}.{js,mjs,jsx}'],
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        // 仅把首屏必需的框架/HTTP 基础库拆成稳定 vendor 块；wavesurfer、cheerio 等由动态 import 自动拆成按需分包
+        // 仅把首屏必需的框架/HTTP 基础库拆成稳定 vendor 块；wavesurfer 等由动态 import 自动拆成按需分包
         manualChunks(id) {
           if (!id || !id.includes('node_modules')) return undefined
           const normalized = id.replace(/\\/g, '/')

@@ -320,11 +320,11 @@ async function addWork(work) {
   work.createdAt = Date.now()
   work.updatedAt = Date.now()
   dbData.works.push(work)
-  saveDB()
+  saveDB(true, ['works'])
   return work
 }
 
-// 批量添加作品：只在最后落盘一次，避免媒体库批量导入时 N 次全量 JSON 写
+// 批量添加作品：只在最后落盘一次，且只写 works 分区
 async function addWorks(works) {
   if (!Array.isArray(works) || works.length === 0) return []
   const now = Date.now()
@@ -343,7 +343,7 @@ async function addWorks(works) {
     result.push(work)
     changed = true
   }
-  if (changed) saveDB()
+  if (changed) saveDB(true, ['works'])
   return result
 }
 
@@ -351,13 +351,13 @@ async function updateWork(id, data) {
   const work = dbData.works.find((w) => w.id === id)
   if (work) {
     Object.assign(work, data, { updatedAt: Date.now() })
-    saveDB()
+    saveDB(true, ['works'])
     return work
   }
   return null
 }
 
-// 批量写入作品音频索引（单次落盘，避免逐个作品各写一次全量 db.json）
+// 批量写入作品音频索引（单次落盘，且只写 works 分区）
 // entries: [{ workId, audioFiles, audioCount }]
 async function setWorksAudioFiles(entries) {
   if (!Array.isArray(entries) || entries.length === 0) return 0
@@ -378,7 +378,7 @@ async function setWorksAudioFiles(entries) {
     updated++
   }
 
-  if (updated > 0) saveDB()
+  if (updated > 0) saveDB(true, ['works'])
   return updated
 }
 
@@ -386,7 +386,7 @@ async function deleteWork(id) {
   const index = dbData.works.findIndex((w) => w.id === id)
   if (index > -1) {
     dbData.works.splice(index, 1)
-    saveDB()
+    saveDB(true, ['works'])
     return true
   }
   return false
@@ -469,15 +469,56 @@ async function getWorkProgress(workId) {
   return calculateWorkProgress(work || { id: workId }, progressMap)
 }
 
-// 批量一次性获取所有作品的总播放进度（避免 N 次 IPC 循环）
+// 批量一次性获取所有作品的总播放进度：单次线性分桶 O(W + P)，替代原先 O(W * P) 全量前缀扫描
 async function getAllWorksProgress() {
   const works = dbData.works || []
   const progressMap = dbData.progress || {}
   const result = {}
 
+  const bucketsByWorkId = new Map()
+  for (const [key, data] of Object.entries(progressMap)) {
+    if (!data) continue
+    const sep = key.indexOf('::')
+    if (sep <= 0) continue
+    const wid = key.slice(0, sep)
+    let list = bucketsByWorkId.get(wid)
+    if (!list) {
+      list = []
+      bucketsByWorkId.set(wid, list)
+    }
+    list.push(data)
+  }
+
   for (const work of works) {
     if (!work || !work.id) continue
-    result[work.id] = calculateWorkProgress(work, progressMap)
+    const audioFiles = Array.isArray(work.audioFiles) ? work.audioFiles : []
+    if (audioFiles.length > 0) {
+      result[work.id] = calculateWorkProgress(work, progressMap)
+      continue
+    }
+    const list = bucketsByWorkId.get(work.id)
+    if (!list || list.length === 0) {
+      result[work.id] = { totalPlayed: 0, totalDuration: 0, percentage: 0, lastPlayed: 0 }
+      continue
+    }
+    let totalPlayed = 0
+    let totalDuration = 0
+    let lastPlayed = 0
+    let sumRatio = 0
+    let matchedTracksCount = 0
+    for (let i = 0; i < list.length; i++) {
+      const data = list[i]
+      totalPlayed += data.currentTime || 0
+      totalDuration += data.duration || 0
+      if (data.lastPlayed && data.lastPlayed > lastPlayed) lastPlayed = data.lastPlayed
+      if (data.duration > 0) {
+        sumRatio += Math.min(1, Math.max(0, data.currentTime / data.duration))
+        matchedTracksCount++
+      }
+    }
+    const denominator = (work.audioCount || 0) > 0 ? work.audioCount : matchedTracksCount
+    const percentage = denominator > 0 ? Math.min(100, Math.round((sumRatio / denominator) * 100)) : 0
+    result[work.id] = { totalPlayed, totalDuration, percentage, lastPlayed }
   }
 
   return result
@@ -1008,7 +1049,7 @@ async function createPlaylist(name) {
     items: [],
   }
   playlists.push(playlist)
-  saveDB()
+  saveDB(true, ['playlists'])
   return playlist
 }
 
@@ -1019,7 +1060,7 @@ async function renamePlaylist(id, name) {
   const safeName = (name && String(name).trim()) || '未命名播放列表'
   pl.name = safeName
   pl.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['playlists'])
   return pl
 }
 
@@ -1028,7 +1069,7 @@ async function deletePlaylist(id) {
   const idx = playlists.findIndex((p) => p.id === id)
   if (idx < 0) return false
   playlists.splice(idx, 1)
-  saveDB()
+  saveDB(true, ['playlists'])
   return true
 }
 
@@ -1053,7 +1094,7 @@ async function addPlaylistItem(id, item) {
   }
   pl.items.push(newItem)
   pl.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['playlists'])
   return pl
 }
 
@@ -1066,7 +1107,7 @@ async function removePlaylistItem(id, itemId) {
   if (idx < 0) return pl
   pl.items.splice(idx, 1)
   pl.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['playlists'])
   return pl
 }
 
@@ -1089,7 +1130,7 @@ async function reorderPlaylistItems(id, itemIds) {
   for (const remaining of map.values()) next.push(remaining)
   pl.items = next
   pl.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['playlists'])
   return pl
 }
 
@@ -1099,7 +1140,7 @@ async function clearPlaylist(id) {
   if (!pl) return null
   pl.items = []
   pl.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['playlists'])
   return pl
 }
 
@@ -1179,7 +1220,7 @@ async function addFavorite(workId, workInfo = {}) {
     addedAt: Date.now(),
   }
   favorites.push(fav)
-  saveDB()
+  saveDB(true, ['favorites'])
   return fav
 }
 
@@ -1188,7 +1229,7 @@ async function removeFavorite(workId) {
   const idx = favorites.findIndex(f => f.workId === workId)
   if (idx < 0) return false
   favorites.splice(idx, 1)
-  saveDB()
+  saveDB(true, ['favorites'])
   return true
 }
 
@@ -1197,7 +1238,7 @@ async function toggleFavorite(workId, workInfo = {}) {
   const idx = favorites.findIndex(f => f.workId === workId)
   if (idx >= 0) {
     favorites.splice(idx, 1)
-    saveDB()
+    saveDB(true, ['favorites'])
     return { isFavorite: false }
   } else {
     const fav = {
@@ -1215,7 +1256,7 @@ async function toggleFavorite(workId, workInfo = {}) {
       addedAt: Date.now(),
     }
     favorites.push(fav)
-    saveDB()
+    saveDB(true, ['favorites'])
     return { isFavorite: true, favorite: fav }
   }
 }
@@ -1252,7 +1293,7 @@ async function createFolderGroup(name, color = '') {
     updatedAt: now,
   }
   groups.push(group)
-  saveDB()
+  saveDB(true, ['folderGroups'])
   return group
 }
 
@@ -1263,7 +1304,7 @@ async function renameFolderGroup(id, name) {
   const safeName = (name && String(name).trim()) || '未命名分组'
   group.name = safeName
   group.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['folderGroups'])
   return group
 }
 
@@ -1273,7 +1314,7 @@ async function setFolderGroupColor(id, color) {
   if (!group) return null
   group.color = color || ''
   group.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['folderGroups'])
   return group
 }
 
@@ -1293,7 +1334,7 @@ async function deleteFolderGroup(id, moveToGroupId = null) {
   }
 
   groups.splice(idx, 1)
-  saveDB()
+  saveDB(true, ['folderGroups', 'works'])
   return true
 }
 
@@ -1313,7 +1354,7 @@ async function reorderFolderGroups(groupIds) {
   for (const remaining of map.values()) {
     remaining.order = order++
   }
-  saveDB()
+  saveDB(true, ['folderGroups'])
   return getAllFolderGroups()
 }
 
@@ -1323,7 +1364,7 @@ async function setWorkFolderGroup(workId, groupId) {
   if (!work) return null
   work.folderGroupId = groupId || null
   work.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['works'])
   return work
 }
 
@@ -1382,7 +1423,7 @@ async function addBookmark(bookmark) {
     updatedAt: now,
   }
   bookmarks.push(newBookmark)
-  saveDB()
+  saveDB(true, ['bookmarks'])
   return newBookmark
 }
 
@@ -1394,7 +1435,7 @@ async function updateBookmark(id, data) {
   if (data.time !== undefined) bm.time = Math.max(0, Number(data.time) || 0)
   if (data.color !== undefined) bm.color = data.color || ''
   bm.updatedAt = Date.now()
-  saveDB()
+  saveDB(true, ['bookmarks'])
   return bm
 }
 
@@ -1403,7 +1444,7 @@ async function deleteBookmark(id) {
   const idx = bookmarks.findIndex(b => b.id === id)
   if (idx < 0) return false
   bookmarks.splice(idx, 1)
-  saveDB()
+  saveDB(true, ['bookmarks'])
   return true
 }
 
@@ -1412,7 +1453,7 @@ async function deleteBookmarksByWork(workId) {
   const initialLen = bookmarks.length
   dbData.bookmarks = bookmarks.filter(b => b.workId !== workId)
   const deleted = initialLen - dbData.bookmarks.length
-  if (deleted > 0) saveDB()
+  if (deleted > 0) saveDB(true, ['bookmarks'])
   return deleted
 }
 
@@ -1420,7 +1461,7 @@ async function clearAllBookmarks() {
   if (!dbData.bookmarks) return 0
   const count = dbData.bookmarks.length
   dbData.bookmarks = []
-  saveDB()
+  saveDB(true, ['bookmarks'])
   return count
 }
 
@@ -1687,7 +1728,7 @@ async function setTagColor(tagName, color) {
     tagMeta[tagName].color = color || ''
     tagMeta[tagName].updatedAt = now
   }
-  saveDB()
+  saveDB(true, ['tagMetadata'])
   return tagMeta[tagName]
 }
 
@@ -1724,7 +1765,7 @@ async function renameTag(oldName, newName) {
   }
   delete tagMeta[oldName]
 
-  saveDB()
+  saveDB(true, ['works', 'tagMetadata'])
   return { success: true, updatedCount, newName }
 }
 
@@ -1780,7 +1821,7 @@ async function mergeTags(sourceNames, targetName) {
     tagMeta[targetName].updatedAt = now
   }
 
-  saveDB()
+  saveDB(true, ['works', 'tagMetadata'])
   return { success: true, updatedCount, targetName }
 }
 
@@ -1803,7 +1844,7 @@ async function deleteTag(tagName) {
   }
 
   delete tagMeta[tagName]
-  saveDB()
+  saveDB(true, ['works', 'tagMetadata'])
   return { success: true, updatedCount }
 }
 
@@ -1817,7 +1858,7 @@ async function addTagToWork(workId, tagName) {
   if (!work.tags.includes(tagName)) {
     work.tags.push(tagName)
     work.updatedAt = Date.now()
-    saveDB()
+    saveDB(true, ['works'])
   }
   return work
 }
@@ -1832,7 +1873,7 @@ async function removeTagFromWork(workId, tagName) {
   if (idx > -1) {
     work.tags.splice(idx, 1)
     work.updatedAt = Date.now()
-    saveDB()
+    saveDB(true, ['works'])
   }
   return work
 }
@@ -1862,7 +1903,7 @@ async function batchAddTags(workIds, tagNames) {
     }
   }
 
-  if (updatedCount > 0) saveDB()
+  if (updatedCount > 0) saveDB(true, ['works'])
   return { success: true, updatedCount }
 }
 
@@ -1887,7 +1928,7 @@ async function batchRemoveTags(workIds, tagNames) {
     }
   }
 
-  if (updatedCount > 0) saveDB()
+  if (updatedCount > 0) saveDB(true, ['works'])
   return { success: true, updatedCount }
 }
 
@@ -1948,7 +1989,13 @@ async function exportData(keys = null) {
 
   const data = {}
   for (const key of exportKeys) {
-    data[key] = dbData[key]
+    // 导出设置备份时剥离敏感 AI API Key，防止分享或云端备份意外泄露明文私钥
+    if (key === 'settings' && dbData.settings && typeof dbData.settings === 'object') {
+      const { aiTranslateApiKey, ...safeSettings } = dbData.settings
+      data[key] = safeSettings
+    } else {
+      data[key] = dbData[key]
+    }
   }
 
   const exportObj = {

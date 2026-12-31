@@ -114,11 +114,18 @@ const UsageReport = memo(function UsageReport() {
         alert('没有可导出的播放历史')
         return
       }
+      const fileName = `聆音播放历史_${new Date().toISOString().slice(0, 10)}.csv`
+      if (window.electronAPI?.saveTextFile) {
+        const savedPath = await window.electronAPI.saveTextFile(csv, fileName, 'CSV 文件', ['csv'])
+        setShowExportMenu(false)
+        if (savedPath) alert(`已导出到：${savedPath}`)
+        return
+      }
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `聆音播放历史_${new Date().toISOString().slice(0, 10)}.csv`
+      a.download = fileName
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -136,11 +143,18 @@ const UsageReport = memo(function UsageReport() {
         alert('没有可导出的播放历史')
         return
       }
+      const fileName = `聆音播放历史_${new Date().toISOString().slice(0, 10)}.json`
+      if (window.electronAPI?.saveTextFile) {
+        const savedPath = await window.electronAPI.saveTextFile(json, fileName, 'JSON 文件', ['json'])
+        setShowExportMenu(false)
+        if (savedPath) alert(`已导出到：${savedPath}`)
+        return
+      }
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `聆音播放历史_${new Date().toISOString().slice(0, 10)}.json`
+      a.download = fileName
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -677,6 +691,7 @@ function TimelineChart({ timeline, range }) {
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 })
   const [showTrendline, setShowTrendline] = useState(true)
   const containerRef = useRef(null)
+  const rectCacheRef = useRef(null)
 
   // 所有 Hook 必须在任何提前 return 之前调用
   const empty = !timeline || timeline.length === 0
@@ -727,8 +742,15 @@ function TimelineChart({ timeline, range }) {
 
   if (empty) return null
 
+  const handleMouseEnter = () => {
+    rectCacheRef.current = containerRef.current?.getBoundingClientRect() || null
+  }
+
   const handleMouseMove = (e, index) => {
-    const svgRect = containerRef.current?.getBoundingClientRect() || { left: 0, top: 0 }
+    const svgRect = rectCacheRef.current || containerRef.current?.getBoundingClientRect() || { left: 0, top: 0 }
+    if (!rectCacheRef.current && containerRef.current) {
+      rectCacheRef.current = svgRect
+    }
     setTooltipPos({
       x: e.clientX - svgRect.left,
       y: e.clientY - svgRect.top,
@@ -737,11 +759,12 @@ function TimelineChart({ timeline, range }) {
   }
 
   const handleMouseLeave = () => {
+    rectCacheRef.current = null
     setHoveredIndex(-1)
   }
 
   return (
-    <div className="timeline-container" ref={containerRef}>
+    <div className="timeline-container" ref={containerRef} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
       <div className="chart-toggle-row">
         <button
           className={`chart-toggle-btn ${showTrendline ? 'active' : ''}`}

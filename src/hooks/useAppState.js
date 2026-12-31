@@ -35,6 +35,8 @@ export function useAppState() {
   const playerRef = useRef(null)
   const handleSelectAudioRef = useRef(null)
   const handleRestoreOnlineWorkRef = useRef(null)
+  const playingWorkRef = useRef(null)
+  const currentAudioRef = useRef(null)
   const discoverViewRef = useRef(null)
   const contentAreaRef = useRef(null)
 
@@ -110,6 +112,7 @@ export function useAppState() {
     setAudioFiles,
     allSubtitleFiles,
     setAllSubtitleFiles,
+    scannedAux,
     latestAudioFilesRef,
   } = useMediaLibrary({
     showToast,
@@ -240,10 +243,20 @@ export function useAppState() {
           valA = a.rating || 0
           valB = b.rating || 0
           break
-        case 'release':
-          valA = a.releaseDate || a.createdAt || 0
-          valB = b.releaseDate || b.createdAt || 0
+        case 'release': {
+          const toTs = (w) => {
+            const raw = w.release || w.releaseDate || w.create_date
+            if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+            if (typeof raw === 'string' && raw.trim()) {
+              const parsed = Date.parse(raw.trim().replace(/\//g, '-'))
+              if (Number.isFinite(parsed)) return parsed
+            }
+            return Number(w.createdAt) || 0
+          }
+          valA = toTs(a)
+          valB = toTs(b)
           break
+        }
         default:
           valA = a.createdAt || 0
           valB = b.createdAt || 0
@@ -339,12 +352,22 @@ export function useAppState() {
   })
 
 
+  // ===== 沉浸式模式 Hook（提前声明，供台本/画集按需激活判断使用）=====
+  const {
+    isImmersive,
+    setIsImmersive,
+    immersiveLyricRef,
+    handleCloseImmersive,
+    handleToggleImmersive,
+  } = useImmersive()
+
   // ===== 字幕管理 Hook =====
   const {
     subtitleOptions,
     setSubtitleOptions,
     selectedSubtitleIndex,
     setSelectedSubtitleIndex,
+    readSubtitleCached,
     detectSubtitleLanguagesAsync,
     findMatchedSubtitles,
     loadSavedSubtitle,
@@ -354,6 +377,8 @@ export function useAppState() {
     handleAutoTranslate,
   } = useSubtitle({
     selectedWork,
+    currentAudioRef,
+    playingWorkRef,
     allSubtitleFiles,
     settings,
     translateCacheRef,
@@ -388,6 +413,7 @@ export function useAppState() {
     settings,
     playerRef,
     showToast,
+    readSubtitleCached,
     findMatchedSubtitles,
     detectSubtitleLanguagesAsync,
     loadSavedSubtitle,
@@ -400,11 +426,18 @@ export function useAppState() {
     advanceQueue,
     recordHistoryIfNeeded,
     handleSelectAudioRef,
+    playingWorkRef,
+    currentAudioRef,
   })
 
   const hasTranslation = useMemo(() => currentCues.some(cue => cue.translated && cue.translated.trim()), [currentCues])
 
-  // ===== 作品画集管理 Hook =====
+  // ===== 作品画集管理 Hook（优先复用单次目录扫描结果；非沉浸/非画集页不主动扫盘）=====
+  const galleryTargetWork = selectedWork || playingWork
+  const matchedPreScannedImages =
+    scannedAux?.folderPath && galleryTargetWork?.folderPath === scannedAux.folderPath
+      ? scannedAux.imageFiles
+      : null
   const {
     galleryImages,
     isLoading: loadingGallery,
@@ -417,8 +450,10 @@ export function useAppState() {
     prevImage: prevLightboxImage,
     setLightboxIndex,
   } = useWorkGallery({
-    work: selectedWork || playingWork,
+    work: galleryTargetWork,
     onToast: showToast,
+    preScannedImages: matchedPreScannedImages,
+    isActive: isImmersive || rightTab === 'gallery',
   })
 
   // ===== 剧情章节分段 Hook =====
@@ -437,7 +472,12 @@ export function useAppState() {
     onToast: showToast,
   })
 
-  // ===== 音声台本与剧本随行 Hook =====
+  // ===== 音声台本与剧本随行 Hook（复用单次目录扫描结果，仅在沉浸页/台本面板激活时读盘与追踪时钟）=====
+  const scriptTargetWork = playingWork || selectedWork
+  const matchedPreScannedScripts =
+    scannedAux?.folderPath && scriptTargetWork?.folderPath === scannedAux.folderPath
+      ? scannedAux.scriptFiles
+      : null
   const {
     scriptFiles,
     selectedScriptPath,
@@ -458,11 +498,13 @@ export function useAppState() {
     handleImportScriptFile,
     handleCopyLine: handleCopyScriptLine,
   } = useVoiceScript({
-    work: playingWork || selectedWork,
+    work: scriptTargetWork,
     currentAudio,
     duration,
     cues: currentCues,
     onToast: showToast,
+    preScannedScripts: matchedPreScannedScripts,
+    isActive: isImmersive || rightTab === 'script',
   })
 
   const handleToggleScriptTab = useCallback(() => {
@@ -670,15 +712,6 @@ export function useAppState() {
     setWorks,
     showToast,
   })
-
-  // ===== 沉浸式模式 Hook =====
-  const {
-    isImmersive,
-    setIsImmersive,
-    immersiveLyricRef,
-    handleCloseImmersive,
-    handleToggleImmersive,
-  } = useImmersive()
 
   // 加载作品
   useEffect(() => {
@@ -977,11 +1010,12 @@ export function useAppState() {
     }
   }, [])
 
-  // ===== 系统集成 Hook（托盘、迷你播放器、媒体会话、全局快捷键）=====
+  // ===== 系统集成 Hook（托盘、迷你播放器、媒体会话、原生前台服务、全局快捷键）=====
   useSystemIntegration({
     playerRef,
     settings,
     currentAudio,
+    playingWork,
     selectedWork,
     handlePrevAudio,
     handleNextAudio,

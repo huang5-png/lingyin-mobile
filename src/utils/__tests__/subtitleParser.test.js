@@ -45,6 +45,16 @@ describe('parseSubtitle', () => {
     expect(cues[0].text).toBe('Hello')
   })
 
+  it('parses short vtt timestamps (MM:SS.mmm and H:MM:SS.mmm)', () => {
+    const cues = parseSubtitle(
+      'WEBVTT\n\n01:02.500 --> 01:05.000\nShort format\n\n1:02:03.250 --> 1:02:05.000\nSingle digit hour',
+      'vtt'
+    )
+    expect(cues).toHaveLength(2)
+    expect(cues[0]).toEqual({ time: 62.5, endTime: 65, text: 'Short format' })
+    expect(cues[1]).toEqual({ time: 3723.25, endTime: 3725, text: 'Single digit hour' })
+  })
+
   it('strips ASS tags from dialogue text', () => {
     const cues = parseSubtitle(
       '[Script Info]\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}Hello world',

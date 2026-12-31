@@ -25,6 +25,17 @@ export function usePlayQueue({
   const pendingQueuePlayRef = useRef(null)
   const saveQueueTimeoutRef = useRef(null)
   const isLoadedRef = useRef(false)
+  const playQueueRef = useRef(playQueue)
+  playQueueRef.current = playQueue
+
+  useEffect(() => {
+    return () => {
+      if (saveQueueTimeoutRef.current) {
+        clearTimeout(saveQueueTimeoutRef.current)
+        saveQueueTimeoutRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (isLoadedRef.current) return
@@ -171,43 +182,49 @@ export function usePlayQueue({
   const addToQueue = useCallback((audio, work) => {
     const item = buildQueueItem(audio, work)
     if (!item) return
+    const current = playQueueRef.current
+    if (item.audio.path && current.some((it) => it.audio.path === item.audio.path)) {
+      showToast?.('该曲目已在队列中', 'info')
+      return
+    }
     setPlayQueue((prev) => {
-      if (item.audio.path && prev.some((it) => it.audio.path === item.audio.path)) {
-        showToast?.('该曲目已在队列中', 'info')
-        return prev
-      }
-      showToast?.(`已加入队列：${item.audioName}`, 'success')
+      if (item.audio.path && prev.some((it) => it.audio.path === item.audio.path)) return prev
       return [...prev, item]
     })
+    showToast?.(`已加入队列：${item.audioName}`, 'success')
   }, [buildQueueItem, showToast])
 
   const playNext = useCallback((audio, work) => {
     const item = buildQueueItem(audio, work)
     if (!item) return
+    const current = playQueueRef.current
+    if (item.audio.path && current.some((it) => it.audio.path === item.audio.path)) {
+      showToast?.('该曲目已在队列中', 'info')
+      return
+    }
     setPlayQueue((prev) => {
-      if (item.audio.path && prev.some((it) => it.audio.path === item.audio.path)) {
-        showToast?.('该曲目已在队列中', 'info')
-        return prev
-      }
+      if (item.audio.path && prev.some((it) => it.audio.path === item.audio.path)) return prev
       const insertAt = queueIndex >= 0 ? queueIndex + 1 : prev.length
       const next = [...prev]
       next.splice(insertAt, 0, item)
-      showToast?.(`下一首播放：${item.audioName}`, 'success')
       return next
     })
+    showToast?.(`下一首播放：${item.audioName}`, 'success')
   }, [buildQueueItem, queueIndex, showToast])
 
   const removeFromQueue = useCallback((itemId) => {
-    const idx = playQueue.findIndex((it) => it.id === itemId)
+    const current = playQueueRef.current
+    const idx = current.findIndex((it) => it.id === itemId)
     if (idx < 0) return
+    const nextLen = current.length - 1
     setPlayQueue((prev) => prev.filter((it) => it.id !== itemId))
     setQueueIndex((qi) => {
       if (qi < 0) return -1
       if (idx < qi) return qi - 1
-      if (idx === qi) return idx >= playQueue.length - 1 ? -1 : idx
+      if (idx === qi) return idx >= nextLen ? -1 : idx
       return qi
     })
-  }, [playQueue])
+  }, [])
 
   const clearQueue = useCallback(() => {
     setPlayQueue([])
@@ -216,25 +233,24 @@ export function usePlayQueue({
   }, [showToast])
 
   const reorderQueue = useCallback((itemIds) => {
-    setPlayQueue((prev) => {
-      const map = new Map(prev.map((it) => [it.id, it]))
-      const next = []
-      for (const id of itemIds) {
-        const it = map.get(id)
-        if (it) {
-          next.push(it)
-          map.delete(id)
-        }
+    const prev = playQueueRef.current
+    const map = new Map(prev.map((it) => [it.id, it]))
+    const next = []
+    for (const id of itemIds) {
+      const it = map.get(id)
+      if (it) {
+        next.push(it)
+        map.delete(id)
       }
-      for (const it of map.values()) next.push(it)
-      setQueueIndex((qi) => {
-        if (qi < 0) return -1
-        const current = prev[qi]
-        if (!current) return -1
-        const newIdx = next.findIndex((it) => it.id === current.id)
-        return newIdx < 0 ? -1 : newIdx
-      })
-      return next
+    }
+    for (const it of map.values()) next.push(it)
+    setPlayQueue(next)
+    setQueueIndex((qi) => {
+      if (qi < 0) return -1
+      const current = prev[qi]
+      if (!current) return -1
+      const newIdx = next.findIndex((it) => it.id === current.id)
+      return newIdx < 0 ? -1 : newIdx
     })
   }, [])
 

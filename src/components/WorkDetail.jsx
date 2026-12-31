@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect, memo } from 'react'
+import { useState, useRef, useMemo, useEffect, memo, Fragment } from 'react'
 import { createPortal } from 'react-dom'
 import './WorkDetail.css'
 import { buildDirectoryTree } from '@/utils/scanner'
@@ -77,7 +77,6 @@ const WorkDetail = memo(function WorkDetail({
   const [showTagInput, setShowTagInput] = useState(false)
   const [newTagValue, setNewTagValue] = useState('')
   const [tagInputFocused, setTagInputFocused] = useState(false)
-  const coverImgRef = useRef(null)
   const tagInputRef = useRef(null)
 
   useEffect(() => {
@@ -267,7 +266,7 @@ const WorkDetail = memo(function WorkDetail({
         <div className="hero-content">
           <div className="work-cover-large">
             {work.cover ? (
-              <img ref={coverImgRef} src={work.cover} alt="" />
+              <img src={work.cover} alt="" decoding="async" />
             ) : (
               <div className="cover-placeholder">
                 <svg className="cover-placeholder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -317,7 +316,7 @@ const WorkDetail = memo(function WorkDetail({
             )}
             <div className="work-meta-row">
               {work.rating > 0 && <span className="rating"><svg className="star-icon" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> {work.rating.toFixed(2)}</span>}
-              {work.circle && <span className="circle clickable" onClick={() => onCircleClick?.(getTranslatedText?.(work.circle) || work.circle)} title="点击筛选此社团">社团: {getTranslatedText?.(work.circle) || work.circle}</span>}
+              {work.circle && <span className="circle clickable" onClick={() => onCircleClick?.(work.circle)} title="点击筛选此社团">社团: {getTranslatedText?.(work.circle) || work.circle}</span>}
             </div>
             {franchise && (
               <div className="work-franchise-bar">
@@ -373,9 +372,9 @@ const WorkDetail = memo(function WorkDetail({
                 ))}
               </div>
             )}
-            {work.tags && work.tags.length > 0 && (
+            {((work.tags && work.tags.length > 0) || onAddTag) && (
               <div className="work-tags">
-                {work.tags.map((tag, i) => {
+                {(work.tags || []).map((tag, i) => {
                   const tagColor = getTagColor?.(tag) || ''
                   const isActive = Array.isArray(activeTag) ? activeTag.includes(tag) : activeTag === tag
                   return (
@@ -620,16 +619,15 @@ const WorkDetail = memo(function WorkDetail({
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> 根目录
               </span>
               {breadcrumbs.map((crumb, idx) => (
-                <span key={idx} className="breadcrumb-sep">/</span>
-              ))}
-              {breadcrumbs.map((crumb, idx) => (
-                <span
-                  key={idx}
-                  className={`breadcrumb-item ${idx === breadcrumbs.length - 1 ? 'active' : ''}`}
-                  onClick={() => handleBreadcrumbClick(idx)}
-                >
-                  {crumb.name}
-                </span>
+                <Fragment key={crumb.path || idx}>
+                  <span className="breadcrumb-sep">/</span>
+                  <span
+                    className={`breadcrumb-item ${idx === breadcrumbs.length - 1 ? 'active' : ''}`}
+                    onClick={() => handleBreadcrumbClick(idx)}
+                  >
+                    {crumb.name}
+                  </span>
+                </Fragment>
               ))}
             </div>
           </div>

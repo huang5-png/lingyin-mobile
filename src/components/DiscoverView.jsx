@@ -74,8 +74,8 @@ const WorkCard = memo(({ work, selectedWorkId, activeTags, activeVas, onSelectWo
       }}
     >
       <div className="discover-card-cover">
-        {work.mainCoverUrl ? (
-          <img src={work.mainCoverUrl} alt={work.title} loading="lazy" decoding="async" />
+        {(work.thumbnailCoverUrl || work.mainCoverUrl) ? (
+          <img src={work.thumbnailCoverUrl || work.mainCoverUrl} alt={work.title} loading="lazy" decoding="async" />
         ) : (
           <div className="cover-placeholder">
             <svg className="cover-placeholder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -191,7 +191,11 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
     return null
   }
 
-  const savedState = getSavedFilterState()
+  const savedStateRef = useRef(undefined)
+  if (savedStateRef.current === undefined) {
+    savedStateRef.current = getSavedFilterState()
+  }
+  const savedState = savedStateRef.current
 
   const [works, setWorks] = useState([])
   const [allTags, setAllTags] = useState([])
@@ -239,17 +243,29 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
   const contentRef = useRef(null)
   const buildSearchQueryRef = useRef(null)
   const debounceTimerRef = useRef(null)
+  const worksCountRef = useRef(0)
+  const fetchSeqRef = useRef(0)
+  const unmountedRef = useRef(false)
+  const latestFilterStateRef = useRef(null)
+  worksCountRef.current = works.length
+  latestFilterStateRef.current = {
+    page, searchKeyword, activeTags, excludeTags, activeVas, excludeVas,
+    activeCircles, excludeCircles, minDuration, maxDuration, minRate, maxRate,
+    minPrice, maxPrice, ageRating, language, sortBy, sortOrder, hasSubtitle,
+    showAdvancedFilter, activeFilterTab,
+  }
 
-  // 带指数退避的重试辅助函数
-  const fetchWithRetry = async (fetchFn, maxRetries = 5, baseDelay = 1000) => {
+  // 带指数退避的重试辅助函数（底层 asmrGet 已内置 3 次重试，这里最多再额外退避 1 次，避免 24 次重试风暴）
+  const fetchWithRetry = async (fetchFn, maxRetries = 1, baseDelay = 1000) => {
     let lastError = null
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (unmountedRef.current) throw new Error('unmounted')
       try {
         return await fetchFn()
       } catch (e) {
         lastError = e
-        if (attempt < maxRetries) {
-          const delay = baseDelay * attempt // 指数退避: 0s, 1s, 2s, 3s, 4s
+        if (attempt < maxRetries && !unmountedRef.current) {
+          const delay = baseDelay * Math.pow(2, attempt)
           await new Promise(resolve => setTimeout(resolve, delay))
         }
       }
@@ -257,63 +273,52 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
     throw lastError
   }
 
-  // 保存筛选状态到 sessionStorage（离开页面时）
+  // 仅在卸载或页面离开时保存筛选状态到 sessionStorage，避免每次输入/点击都同步序列化并重绑监听器
   useEffect(() => {
+    unmountedRef.current = false
     const saveFilterState = () => {
-      const stateToSave = {
-        page,
-        searchKeyword,
-        activeTags,
-        excludeTags,
-        activeVas,
-        excludeVas,
-        activeCircles,
-        excludeCircles,
-        minDuration,
-        maxDuration,
-        minRate,
-        maxRate,
-        minPrice,
-        maxPrice,
-        ageRating,
-        language,
-        sortBy,
-        sortOrder,
-        hasSubtitle,
-        showAdvancedFilter,
-        activeFilterTab,
-        scrollTop: contentRef.current?.scrollTop || 0,
-        timestamp: Date.now(),
-      }
-      sessionStorage.setItem('discoverFilterState', JSON.stringify(stateToSave))
+      try {
+        const snap = latestFilterStateRef.current || {}
+        sessionStorage.setItem('discoverFilterState', JSON.stringify({
+          ...snap,
+          scrollTop: contentRef.current?.scrollTop || 0,
+          timestamp: Date.now(),
+        }))
+      } catch (_) {}
     }
 
-    // 监听页面切换时保存状态
     window.addEventListener('beforeunload', saveFilterState)
     return () => {
-      saveFilterState() // 组件卸载时保存
+      unmountedRef.current = true
+      saveFilterState()
       window.removeEventListener('beforeunload', saveFilterState)
     }
-  }, [page, searchKeyword, activeTags, excludeTags, activeVas, excludeVas, activeCircles, excludeCircles, minDuration, maxDuration, minRate, maxRate, minPrice, maxPrice, ageRating, language, sortBy, sortOrder, hasSubtitle, showAdvancedFilter, activeFilterTab])
+  }, [])
 
   useEffect(() => {
+    let cancelled = false
     const fetchTags = async () => {
       setTagsLoading(true)
       setTagsRetryCount(0)
       try {
         const tags = await fetchWithRetry(async () => {
           return await window.electronAPI.asmrOneGetTags()
-        }, 4, 1000)
-        setAllTags(tags || [])
+        }, 1, 1000)
+        if (!cancelled) setAllTags(tags || [])
       } catch (e) {
-        console.error('Failed to fetch tags after retries:', e)
-        setAllTags([])
+        if (!cancelled) {
+          console.error('Failed to fetch tags after retries:', e)
+          setAllTags([])
+        }
       } finally {
-        setTagsLoading(false)
-        setTagsRetryCount(0)
+        if (!cancelled) {
+          setTagsLoading(false)
+          setTagsRetryCount(0)
+        }
       }
     }
     fetchTags()
+    return () => { cancelled = true }
   }, [])
 
   const buildSearchQuery = useCallback(() => {
@@ -378,13 +383,15 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
   useEffect(() => { pageRef.current = page }, [page])
 
   const fetchWorks = useCallback(async () => {
-    if (works.length === 0) setLoading(true)
+    const seq = ++fetchSeqRef.current
+    if (worksCountRef.current === 0) setLoading(true)
     setIsFetching(true)
     setError(null)
     setWorksRetryCount(0)
     try {
       const keyword = buildSearchQueryRef.current ? buildSearchQueryRef.current() : ''
       const data = await fetchWithRetry(async () => {
+        if (seq !== fetchSeqRef.current) throw new Error('stale')
         setWorksRetryCount(prev => prev + 1)
         return await window.electronAPI.asmrOneGetWorks({
           page: pageRef.current,
@@ -394,7 +401,8 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
           subtitle: hasSubtitle ? 1 : 0,
           keyword
         })
-      }, 4, 1000)
+      }, 1, 1000)
+      if (unmountedRef.current || seq !== fetchSeqRef.current) return
       setWorks(data.works || [])
       if (data.pagination) {
         const total = Math.ceil((data.pagination.totalCount || 0) / pageSize)
@@ -402,20 +410,23 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
       }
       setWorksRetryCount(0)
     } catch (e) {
+      if (unmountedRef.current || seq !== fetchSeqRef.current) return
       console.error('Failed to fetch works after retries:', e)
-      if (works.length === 0) setError('加载失败，请检查网络连接')
+      if (worksCountRef.current === 0) setError('加载失败，请检查网络连接')
       setWorksRetryCount(0)
     } finally {
-      setLoading(false)
-      setIsFetching(false)
-      // 恢复保存的滚动位置
-      if (savedScrollTop > 0 && contentRef.current) {
-        setTimeout(() => {
-          if (contentRef.current) {
-            contentRef.current.scrollTop = savedScrollTop
-            setSavedScrollTop(0) // 只恢复一次
-          }
-        }, 100)
+      if (!unmountedRef.current && seq === fetchSeqRef.current) {
+        setLoading(false)
+        setIsFetching(false)
+        // 恢复保存的滚动位置
+        if (savedScrollTop > 0 && contentRef.current) {
+          setTimeout(() => {
+            if (!unmountedRef.current && contentRef.current) {
+              contentRef.current.scrollTop = savedScrollTop
+              setSavedScrollTop(0) // 只恢复一次
+            }
+          }, 100)
+        }
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -502,7 +513,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
     setPage(1)
   }, [])
 
-  const toggleVa = (vaName) => {
+  const toggleVa = useCallback((vaName) => {
     setActiveVas(prev => {
       if (prev.includes(vaName)) {
         return prev.filter(v => v !== vaName)
@@ -510,7 +521,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
       return [...prev, vaName]
     })
     setPage(1)
-  }
+  }, [])
 
   const toggleExcludeTag = (tagName) => {
     setExcludeTags(prev => {

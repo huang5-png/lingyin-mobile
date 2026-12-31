@@ -86,6 +86,16 @@ describe('seiyuuAnalyzer', () => {
       expect(analyzeSeiyuuProfile('', mockWorks)).toBeNull()
       expect(analyzeSeiyuuProfile(null, mockWorks)).toBeNull()
     })
+
+    it('兼容 db.js 实际历史记录字段 cvs 与 seconds', () => {
+      const dbHistory = [
+        { workId: 'work_1', cvs: ['小岩井ことり'], seconds: 600 },
+        { workId: 'work_2', cvs: ['小岩井ことり'], seconds: 1200 },
+      ]
+      const profile = analyzeSeiyuuProfile('小岩井ことり', mockWorks, dbHistory, mockStamps)
+      expect(profile.totalListeningSeconds).toBe(1800)
+      expect(profile.formattedListeningTime).toBe('30 分钟')
+    })
   })
 
   describe('buildSeiyuuRadioQueue', () => {
