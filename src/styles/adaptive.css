@@ -1,0 +1,1321 @@
+/* ==========================================================================
+   聆音手机版 · 手机 / 平板自适应样式
+   电脑版（>1279px）保持原样；平板 768–1279px 双栏/可收缩；手机 ≤767px 单页 + 底部导航
+   ========================================================================== */
+
+/* ---------- 公共：触屏与基础调整（≤1279px） ---------- */
+@media (max-width: 1279px) {
+  :root {
+    --font-size-xs: 12px;
+    --font-size-sm: 13px;
+    --font-size-base: 14px;
+    --font-size-md: 15px;
+    --font-size-lg: 17px;
+  }
+
+  html, body, #root { width: 100%; max-width: 100%; overflow: hidden; }
+  body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .app-container { height: 100dvh; width: 100%; max-width: 100%; }
+
+  /* 桌面标题栏（含窗口最小化/最大化/关闭）在手机端无意义 */
+  .title-bar { display: none !important; }
+
+  .app-main {
+    padding: 12px;
+    gap: 12px;
+    padding-top: max(12px, env(safe-area-inset-top));
+    min-width: 0;
+  }
+  .right-content-area { min-width: 0; }
+
+  /* 修复关键溢出：侧栏在 flex 中被内容 min-content 撑爆 */
+  .sidebar { flex: 1 1 auto !important; min-width: 0 !important; width: 100% !important; max-width: 100%; }
+  .library-main, .discover-main {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100%;
+  }
+  .library-layout, .discover-layout { max-width: 100%; min-width: 0; }
+  .work-list.grid-view { min-width: 0; }
+  .work-list.list-view { min-width: 0; }
+
+  .discover-grid {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  /* 触屏目标放大 */
+  .icon-btn { width: 38px; height: 38px; }
+  .header-add-btn { min-height: 36px; padding: 6px 10px; font-size: 12px; }
+  .action-btn { min-height: 40px; }
+  .audio-item { min-height: 46px; }
+  .nav-item { -webkit-tap-highlight-color: transparent; }
+
+  /* 触屏不依赖 hover */
+  .ctrl-btn:hover:not(:disabled) { transform: none; }
+
+  /* 播放栏允许队列/倍速浮层溢出显示 */
+  .global-player-bar { overflow: visible !important; }
+
+  /* 弹窗在高 DPI 上不超出屏幕 */
+  .modal-overlay { padding: 12px; box-sizing: border-box; }
+  .modal-overlay > .modal,
+  .modal-overlay > .settings-modal,
+  .modal-overlay > .download-modal,
+  .modal-overlay > .tag-manager-modal,
+  .modal-overlay > .global-search-modal {
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+}
+
+/* ---------- 平板：双栏与详情并排（768–1279px） ---------- */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .app-main { padding: 10px 12px; gap: 10px; padding-top: max(10px, env(safe-area-inset-top)); }
+
+  .library-layout, .discover-layout { gap: 12px; }
+
+  /* 详情打开时保持左侧列表可见（覆盖 autoHideSidebar 的折叠） */
+  .library-layout.has-detail .library-main,
+  .library-layout.has-detail.hide-sidebar .library-main,
+  .discover-layout.has-detail .discover-main,
+  .discover-layout.has-detail.hide-sidebar .discover-main {
+    display: flex !important;
+    flex: 0 0 clamp(300px, 38vw, 420px) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    margin-right: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .library-layout.has-detail > .main-content,
+  .discover-layout.has-detail > .discover-detail-content {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+
+  .library-layout.has-detail .discover-grid,
+  .discover-layout.has-detail .discover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* 详情面板内：标题、封面、操作按钮压缩到两栏宽度 */
+  .library-layout.has-detail .hero-content,
+  .discover-layout.has-detail .hero-content {
+    padding: 16px;
+    gap: 14px;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .library-layout.has-detail .work-cover-large,
+  .discover-layout.has-detail .work-cover-large { width: 132px; max-width: 132px; }
+  .library-layout.has-detail .work-title-large,
+  .discover-layout.has-detail .work-title-large { font-size: 20px; line-height: 1.4; }
+  .library-layout.has-detail .work-info-main,
+  .discover-layout.has-detail .work-info-main { align-items: flex-start; min-width: 0; }
+  .library-layout.has-detail .work-actions,
+  .discover-layout.has-detail .work-actions { gap: 6px; flex-wrap: wrap; }
+  .library-layout.has-detail .action-btn,
+  .discover-layout.has-detail .action-btn { padding: 7px 10px; font-size: 12px; min-height: 36px; }
+  .library-layout.has-detail .audio-list-section,
+  .discover-layout.has-detail .audio-list-section { padding: 14px; }
+  .library-layout.has-detail .audio-item,
+  .discover-layout.has-detail .audio-item { padding: 10px 8px; gap: 8px; }
+  .library-layout.has-detail .audio-name,
+  .discover-layout.has-detail .audio-name { font-size: 13px; }
+  .library-layout.has-detail .audio-duration,
+  .discover-layout.has-detail .audio-duration { font-size: 11px; }
+  .library-layout.has-detail .audio-action-btns,
+  .discover-layout.has-detail .audio-action-btns { gap: 2px; }
+  .library-layout.has-detail .audio-action-btn,
+  .discover-layout.has-detail .audio-action-btn { width: 28px; height: 28px; }
+
+  /* 平板：播放器在竖屏（<1024）采用两行卡片布局，见下方 */
+  .global-player-bar { border-radius: var(--radius-xl); }
+}
+
+/* ---------- 手机：底部导航 + 单页导航栈（≤767px） ---------- */
+@media (max-width: 767px) {
+  :root { --font-size-xs: 12px; --font-size-sm: 13px; --font-size-base: 14px; --font-size-md: 15px; }
+
+  .app-main {
+    flex-direction: column;
+    padding: 6px 8px calc(66px + env(safe-area-inset-bottom)) 8px !important;
+    padding-top: max(6px, env(safe-area-inset-top)) !important;
+    gap: 6px;
+    min-width: 0;
+  }
+  .right-content-area { flex: 1; width: 100%; gap: 6px; min-height: 0; }
+
+  /* 左侧竖直导航 → 底部标签栏 */
+  .left-nav-bar {
+    position: fixed !important;
+    left: 0; right: 0; bottom: 0; top: auto;
+    width: 100% !important;
+    height: calc(56px + env(safe-area-inset-bottom)) !important;
+    padding: 3px 4px env(safe-area-inset-bottom) !important;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: center;
+    border-radius: 18px 18px 0 0 !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
+    background: var(--bg-glass-strong, var(--card-bg)) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.4) !important;
+    backdrop-filter: blur(18px) saturate(1.4) !important;
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.1) !important;
+    z-index: 500 !important;
+  }
+  .left-nav-bar .nav-continue-listen { display: none !important; }
+  .left-nav-bar .nav-items,
+  .left-nav-bar .nav-bottom {
+    flex-direction: row !important;
+    align-items: center;
+    gap: 0 !important;
+    flex: 0 0 auto;
+    width: auto !important;
+    min-width: 0;
+  }
+  .left-nav-bar .nav-items { flex: 1 1 0 !important; width: 0 !important; justify-content: space-around; min-width: 0; }
+  .left-nav-bar .nav-bottom { flex: 0 0 auto !important; width: auto !important; }
+  .left-nav-bar .nav-item {
+    flex: 1 1 0;
+    width: auto !important;
+    min-width: 0;
+    height: 48px;
+    padding: 4px 1px 2px;
+    flex-direction: column;
+    gap: 2px;
+    border-radius: 12px;
+  }
+  .left-nav-bar .nav-bottom .nav-item { flex: 0 0 42px; }
+  .left-nav-bar .nav-item svg { width: 20px !important; height: 20px !important; }
+  .left-nav-bar .nav-label {
+    display: block;
+    font-size: 9px;
+    line-height: 1.15;
+    white-space: nowrap;
+    letter-spacing: -0.03em;
+    font-family: var(--font-family);
+  }
+
+  /* 卡片容器：全宽、圆角缩小 */
+  .library-main, .discover-main, .discover-wrapper, .report-view, .download-view-wrapper,
+  .recent-plays-wrapper > * {
+    border-radius: 14px !important;
+    max-width: 100% !important;
+  }
+  .library-layout, .discover-layout { gap: 0 !important; overflow: hidden !important; }
+
+  /* 列表 / 详情 单页切换：打开详情时隐藏列表，详情占满 */
+  .library-layout.has-detail .library-main,
+  .library-layout.has-detail.hide-sidebar .library-main,
+  .discover-layout.has-detail .discover-main,
+  .discover-layout.has-detail.hide-sidebar .discover-main {
+    display: none !important;
+    flex: none !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    opacity: 1 !important;
+    pointer-events: none !important;
+    margin-right: 0 !important;
+  }
+  .library-layout > .main-content,
+  .library-layout.has-detail > .main-content,
+  .discover-layout.has-detail > .discover-detail-content {
+    display: flex !important;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  .library-layout > .main-content { overflow: hidden; }
+
+  /* 作品网格：手机固定两列 */
+  .discover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .work-list.grid-view { padding: 10px !important; }
+  .work-list { padding: 8px; }
+
+  /* 库头部：标题独占一行，操作按钮换行排布，避免把标题挤成竖条 */
+  .sidebar-header { padding: 12px 12px 8px !important; }
+  .header-top { margin-bottom: 8px !important; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .library-title-group { flex: 1 1 100% !important; width: 100%; }
+  .app-title { font-size: 20px; gap: 8px; white-space: nowrap; }
+  .app-title-icon { width: 26px; height: 26px; }
+  .library-subtitle { font-size: 12px; }
+  .header-actions { width: 100%; flex: 1 1 100%; gap: 5px; justify-content: flex-start; flex-wrap: wrap; }
+  .icon-btn { width: 36px; height: 36px; }
+  .header-add-btn { padding: 6px 8px; font-size: 12px; min-height: 36px; }
+  .sidebar-filters { padding: 8px 12px !important; }
+  .search-box-wrapper, .search-input-wrapper { min-width: 0 !important; width: 100%; }
+
+  /* 详情页（手机全宽：上下堆叠 + 整页滚动，播放栏出现后曲目列表仍可完整浏览） */
+  .work-detail { overflow-y: auto !important; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .work-detail-content { flex: none !important; height: auto !important; overflow: visible !important; min-height: 0 !important; }
+  .work-hero { flex-shrink: 0; }
+  .audio-list-section { flex: none !important; min-height: 0 !important; overflow: visible !important; }
+  .audio-list { flex: none !important; overflow: visible !important; }
+  .hero-content { padding: 14px 12px 12px !important; gap: 12px !important; }
+  .work-cover-large { width: 136px !important; max-width: 136px !important; }
+  .work-title-large { font-size: 20px !important; line-height: 1.4 !important; }
+  .work-actions { gap: 6px !important; }
+  .action-btn { padding: 8px 11px !important; min-height: 40px; font-size: 13px; }
+  .detail-close-btn { width: 38px !important; height: 38px !important; top: 10px !important; right: 10px !important; background: var(--bg-tertiary) !important; border: 1px solid var(--border-color); }
+  .detail-close-btn svg { width: 16px; height: 16px; }
+  .audio-list-section { padding: 14px 12px !important; }
+  .audio-item { padding: 11px 6px !important; gap: 8px; min-height: 48px; }
+  .audio-name { font-size: 14px !important; }
+  .audio-duration { font-size: 12px !important; }
+  .audio-action-btn { width: 34px !important; height: 34px !important; }
+  .section-header { flex-wrap: wrap; gap: 8px; }
+
+  /* 其它视图：发现页头部压缩 */
+  .discover-view-header { padding: 14px 12px 0 !important; gap: 10px !important; }
+  .discover-view-content { padding: 12px 12px 16px !important; gap: 12px !important; }
+  .discover-title { font-size: 21px !important; }
+  .discover-filters { gap: 8px !important; }
+  .search-box-wrapper { min-width: 0 !important; flex: 1 1 100%; }
+  .discover-header { align-items: center; }
+
+  /* 弹窗手机全宽化 */
+  .modal-overlay { padding: 8px !important; }
+  .modal-overlay > * { max-width: calc(100vw - 16px) !important; max-height: calc(100dvh - 16px) !important; }
+  .modal-header { padding: 14px 16px !important; }
+  .modal-body { padding: 14px 16px !important; }
+  .modal-footer { padding: 12px 16px !important; }
+
+  /* 播放队列浮层在手机上贴底铺开 */
+  .queue-panel {
+    position: fixed !important;
+    left: 8px !important; right: 8px !important;
+    bottom: calc(64px + env(safe-area-inset-bottom)) !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 60dvh !important;
+    z-index: 450 !important;
+  }
+
+  /* 提示条上移，避免被底部导航遮挡 */
+  .toast-container { bottom: auto !important; top: max(12px, env(safe-area-inset-top)) !important; }
+}
+
+/* ---------- 紧凑播放器（手机 + 平板竖屏 ≤1023px） ---------- */
+@media (max-width: 1023px) {
+  .global-player-bar {
+    border-radius: 16px !important;
+    overflow: visible !important;
+  }
+
+  .audio-player {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    grid-template-areas:
+      "left center"
+      "right right" !important;
+    align-items: center !important;
+    column-gap: 10px;
+    row-gap: 5px;
+    padding: 9px 10px 7px !important;
+    height: auto !important;
+    gap: 5px 10px !important;
+  }
+  .player-left { grid-area: left; }
+  .player-cover, .player-cover-placeholder { width: 44px !important; height: 44px !important; border-radius: 10px !important; }
+  .player-center { grid-area: center; gap: 4px !important; min-width: 0; }
+  .player-info-bar { gap: 8px !important; }
+  .player-title { font-size: 12.5px !important; }
+  .player-title .player-chapter-badge { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  .time-display { font-size: 11px !important; gap: 3px; }
+  .waveform-container { height: 32px !important; border-radius: 8px !important; }
+  .waveform-tooltip { display: none !important; }
+
+  .player-controls { justify-content: center !important; gap: 12px !important; margin-top: 2px; }
+  .player-controls .ctrl-btn { height: 34px !important; min-width: 44px !important; padding: 0 8px !important; font-size: 12px !important; border-radius: 10px; }
+  .player-controls .prev-next-btn { min-width: 38px !important; padding: 0 !important; }
+  .player-controls .play-btn { width: 42px !important; height: 42px !important; min-width: 42px !important; }
+  .player-controls .play-btn svg { width: 17px; height: 17px; }
+
+  /* 右侧功能控制：换行铺满，全部保留 */
+  .player-right {
+    grid-area: right;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    width: 100%;
+    min-width: 0;
+    overflow: visible !important;
+  }
+  .player-right > * { flex-shrink: 0; }
+  .volume-control { display: none !important; }
+  .queue-controls { margin-left: 0 !important; gap: 2px !important; }
+  .player-right .ctrl-btn {
+    position: relative !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    min-width: 34px !important;
+    border-radius: 10px;
+  }
+  .player-right .ctrl-btn.loop-btn,
+  .player-right .ctrl-btn.shuffle-btn,
+  .player-right .ctrl-btn.queue-btn,
+  .player-right .ctrl-btn.bookmark-btn,
+  .player-right .ctrl-btn.chapter-btn,
+  .player-right .ctrl-btn.gallery-btn,
+  .player-right .ctrl-btn.ab-loop-btn,
+  .player-right .ctrl-btn.playback-rate-btn,
+  .player-right .ctrl-btn.script-btn,
+  .player-right .ctrl-btn.mini-player-btn {
+    width: 36px !important;
+    min-width: 36px !important;
+    padding: 0 !important;
+    height: 34px !important;
+  }
+  .playback-rate-control { margin-left: 0 !important; }
+  .mini-player-control { display: none !important; }
+  .player-right .ctrl-btn svg { width: 16px !important; height: 16px !important; }
+  .script-ctrl-icon { font-size: 15px !important; }
+  .ab-loop-text { font-size: 10px !important; }
+  .playback-rate-text { font-size: 11px !important; }
+  .queue-badge, .bookmark-badge, .chapter-badge, .gallery-badge { font-size: 9px !important; }
+
+  /* 倍速下拉：在紧凑栏中改为贴右上方展开，避免被裁切 */
+  .playback-rate-dropdown {
+    position: fixed !important;
+    right: 12px !important;
+    left: auto !important;
+    bottom: calc(150px + env(safe-area-inset-bottom)) !important;
+    width: 112px !important;
+    z-index: 470 !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18) !important;
+  }
+  .playback-rate-option { min-height: 38px; }
+}
+
+/* 平板横屏（≥1024 且 ≤1279）：单行布局，只做适度收紧 */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .audio-player { gap: 10px; padding: 8px 12px; }
+  .player-right { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  .volume-control { min-width: 100px !important; }
+  .volume-control input[type="range"] { width: 64px !important; }
+  .ctrl-btn { min-width: 44px; padding: 0 9px; }
+  .global-player-bar { overflow: visible !important; }
+}
+/* ==========================================================================
+   补充：播放列表（手机单栏导航 / 平板收紧）与沉浸模式控制行
+   ========================================================================== */
+.playlist-mobile-back { display: none; }
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .playlist-sidebar { width: 232px !important; }
+  .playlist-detail-header { flex-wrap: wrap; gap: 10px !important; padding: 16px 16px 12px !important; }
+  .playlist-detail-actions { flex-wrap: wrap; gap: 6px !important; }
+  .playlist-action-btn { min-height: 36px; padding: 7px 11px; }
+}
+
+@media (max-width: 767px) {
+  /* ---------- 播放列表：单栏 列表 ↔ 详情 ---------- */
+  .playlist-view-wrapper { position: relative; overflow: hidden; }
+  .playlist-sidebar {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 auto !important;
+    border-right: none !important;
+    border-radius: 14px;
+    overflow-y: auto;
+  }
+  .playlist-detail {
+    width: 100%;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+    height: 100%;
+  }
+  .playlist-view-wrapper.mobile-detail .playlist-sidebar { display: none !important; }
+  .playlist-view-wrapper.mobile-list .playlist-detail { display: none !important; }
+
+  .playlist-sidebar-header { padding: 14px 14px 10px !important; }
+  .playlist-sidebar-title h2 { font-size: 20px !important; }
+  .playlist-new-btn { width: 38px !important; height: 38px !important; }
+  .playlist-list-item { min-height: 46px; padding: 10px 14px !important; }
+  .playlist-list-item-name { font-size: 15px !important; }
+  .playlist-group-title { padding: 10px 14px 6px !important; font-size: 12px !important; }
+  .playlist-group-add-btn { width: 32px; height: 32px; }
+  .playlist-create-input-row { padding: 4px 14px 8px !important; }
+  .playlist-name-input { min-height: 40px; font-size: 14px; }
+
+  .playlist-mobile-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    height: 36px;
+    padding: 0 12px 0 6px;
+    margin-bottom: 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-family: var(--font-heading);
+    cursor: pointer;
+  }
+  .playlist-mobile-back:active { transform: scale(0.97); }
+
+  .playlist-detail-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    padding: 12px 12px 10px !important;
+    gap: 10px !important;
+  }
+  .playlist-detail-title { font-size: 20px !important; }
+  .playlist-detail-actions { flex-wrap: wrap !important; gap: 6px !important; justify-content: flex-start !important; width: 100%; }
+  .playlist-action-btn { min-height: 38px; padding: 8px 12px !important; font-size: 13px !important; flex: 1 1 auto; }
+  .playlist-export-dropdown { flex: 1 1 auto; }
+  .playlist-export-dropdown > .playlist-action-btn { width: 100%; }
+  .playlist-export-menu { left: 0; right: auto; }
+  .playlist-items-list { padding: 6px 0 10px !important; }
+  .playlist-item-row { padding: 8px 10px !important; gap: 8px !important; }
+  .playlist-item-index { width: 18px !important; font-size: 12px !important; }
+  .playlist-item-cover, .playlist-item-cover-placeholder { width: 38px !important; height: 38px !important; }
+  .playlist-item-info { min-width: 0; flex: 1; }
+  .playlist-item-name { font-size: 14px !important; }
+  .playlist-item-work { font-size: 12px !important; }
+  .playlist-item-actions { gap: 4px !important; }
+  .playlist-item-btn { width: 34px !important; height: 34px !important; }
+  .playlist-item-grip { display: none !important; }
+
+  /* ---------- 沉浸模式：控制行自动换行，全部按钮可点 ---------- */
+  .immersive-controls {
+    max-width: calc(100vw - 16px) !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    box-sizing: border-box;
+    left: 8px !important;
+    right: 8px !important;
+    transform: none !important;
+    margin: 0 auto;
+  }
+  .immersive-controls.hidden { transform: translateY(16px) !important; }
+  .immersive-controls.visible { transform: translateY(0) !important; }
+  .immersive-controls-single-row {
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 8px 8px !important;
+    row-gap: 8px !important;
+    width: 100%;
+  }
+  .immersive-controls-single-row > * { flex-shrink: 0; }
+  .immersive-ctrl-btn { flex-shrink: 0; }
+  .immersive-ctrl-small { width: 34px !important; height: 34px !important; }
+  .immersive-ctrl-small svg { width: 16px !important; height: 16px !important; }
+  .immersive-ab-text { font-size: 10px !important; }
+}
+
+@media (max-width: 767px) {
+  /* ---------- 设置弹窗：7 个标签横向可滑动 ---------- */
+  .settings-modal { width: calc(100vw - 16px) !important; max-width: calc(100vw - 16px) !important; max-height: calc(100dvh - 16px) !important; border-radius: 18px !important; }
+  .settings-header { padding: 14px 16px 8px !important; }
+  .settings-title { font-size: 20px !important; }
+  .settings-close { width: 38px !important; height: 38px !important; }
+  .settings-tabs {
+    margin: 0 12px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    justify-content: flex-start !important;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    flex-shrink: 0;
+  }
+  .settings-tabs::-webkit-scrollbar { display: none; }
+  .settings-tab { flex: 0 0 auto !important; padding: 8px 13px !important; min-height: 38px; font-size: 13px !important; white-space: nowrap; }
+  .settings-body { padding: 14px 16px !important; }
+  .settings-footer { padding: 10px 14px !important; gap: 8px !important; }
+  .reset-btn, .cancel-btn, .save-btn { min-height: 40px; padding: 8px 14px !important; font-size: 13px !important; }
+  .settings-section { margin-bottom: 20px !important; }
+  .setting-item { gap: 10px !important; padding: 10px 0 !important; align-items: center !important; }
+  .setting-label { font-size: 14px !important; }
+  .setting-desc { font-size: 12px !important; line-height: 1.5 !important; }
+  .toggle-switch { flex-shrink: 0; }
+  .settings-select, .settings-input { width: 100%; max-width: 100%; min-height: 40px; }
+}
+
+/* ==========================================================================
+   补充：手机「最近播放」卡片 + 弹窗/浮层层级（高于底部导航 500）
+   ========================================================================== */
+@media (max-width: 1279px) {
+  .modal-overlay,
+  .settings-overlay,
+  .global-search-overlay,
+  .tag-manager-overlay,
+  .update-modal-overlay,
+  .lightbox-overlay,
+  .seiyuu-modal-backdrop,
+  .variant-modal-backdrop,
+  .rp-confirm-overlay,
+  .add-to-playlist-overlay,
+  .download-modal-overlay,
+  .update-modal-backdrop {
+    z-index: 700 !important;
+  }
+}
+
+@media (max-width: 767px) {
+  /* ---------- 最近播放 ---------- */
+  .rp-header { flex-wrap: wrap !important; padding: 14px 12px !important; gap: 10px; align-items: center !important; }
+  .rp-title { font-size: 21px !important; }
+  .rp-subtitle { font-size: 12px !important; }
+  .rp-actions { width: 100%; justify-content: space-between !important; gap: 8px !important; flex-wrap: wrap; }
+  .rp-filter-tab { min-height: 36px; padding: 7px 12px !important; font-size: 13px !important; }
+  .rp-clear-btn { min-height: 36px; padding: 6px 10px !important; font-size: 12px !important; white-space: nowrap; }
+  .rp-content { padding: 0 !important; }
+  .rp-list { padding: 10px 10px 14px !important; gap: 8px !important; }
+  .rp-item {
+    display: grid !important;
+    grid-template-columns: 18px 44px minmax(0, 1fr) auto !important;
+    grid-template-areas:
+      "idx cover info actions"
+      "idx cover info actions" !important;
+    align-items: center !important;
+    column-gap: 8px !important;
+    row-gap: 2px !important;
+    padding: 10px 8px !important;
+    transform: none !important;
+  }
+  .rp-item:hover { transform: none !important; }
+  .rp-index { grid-area: idx; width: 18px !important; font-size: 12px !important; text-align: center; }
+  .rp-cover-wrapper { grid-area: cover; }
+  .rp-info { grid-area: info; min-width: 0 !important; width: auto !important; overflow: hidden; }
+  .rp-item-actions { grid-area: actions; flex: none !important; width: auto !important; align-self: center; gap: 2px !important; }
+  .rp-cover, .rp-cover-placeholder { width: 44px !important; height: 44px !important; border-radius: 10px !important; }
+  .rp-work-title { font-size: 14px !important; white-space: normal !important; line-height: 1.35; display: block !important; overflow: hidden; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .rp-work-title .rp-unfinished-tag { display: inline-block; margin-left: 6px; vertical-align: middle; }
+  .rp-meta { display: flex; gap: 6px; font-size: 12px !important; overflow: hidden; }
+  .rp-circle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rp-audio-name { font-size: 12px !important; }
+  .rp-bottom { gap: 6px; font-size: 11px !important; justify-content: flex-start !important; }
+  .rp-duration { white-space: nowrap; font-size: 11px !important; }
+  .rp-time { white-space: nowrap; font-size: 11px !important; }
+  /* 触屏没有 hover：操作按钮常显 */
+  .rp-delete-btn { opacity: 0.65 !important; transform: none !important; width: 32px !important; height: 32px !important; }
+  .rp-continue-btn, .rp-play-btn, .rp-item .rp-continue-btn, .rp-item .rp-play-btn { opacity: 1 !important; transform: none !important; width: 34px !important; height: 34px !important; }
+  .rp-continue-btn { font-size: 11px !important; padding: 0 !important; }
+  .rp-confirm-overlay { z-index: 800 !important; }
+  .rp-confirm-modal { width: calc(100vw - 32px) !important; max-width: 360px !important; }
+
+  /* 队列 / 倍速浮层在底部导航之上 */
+  .queue-panel { z-index: 600 !important; }
+  .playback-rate-dropdown { z-index: 600 !important; }
+}
+
+/* ==========================================================================
+   补充：平板双栏细节 + 手机继续按钮
+   ========================================================================== */
+@media (min-width: 768px) and (max-width: 1279px) {
+  /* 双栏时左侧列表变窄：头部标题独占一行，操作按钮换行 */
+  .library-layout.has-detail .sidebar-header { padding: 14px 14px 10px !important; }
+  .library-layout.has-detail .header-top { flex-wrap: wrap; row-gap: 8px; margin-bottom: 8px !important; }
+  .library-layout.has-detail .library-title-group { flex: 1 1 100% !important; width: 100%; }
+  .library-layout.has-detail .header-actions { width: 100%; flex: 1 1 100%; flex-wrap: wrap; gap: 6px !important; }
+  .library-layout.has-detail .app-title { white-space: nowrap; }
+  .library-layout.has-detail .sidebar-filters { padding-left: 12px !important; padding-right: 12px !important; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* 平板竖屏的双栏详情区较窄：改为上下堆叠居中，和手机详情观感一致 */
+  .library-layout.has-detail .hero-content,
+  .discover-layout.has-detail .hero-content {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    gap: 14px !important;
+    padding: 16px 12px !important;
+  }
+  .library-layout.has-detail .work-cover-large,
+  .discover-layout.has-detail .work-cover-large { width: 150px !important; max-width: 150px !important; }
+  .library-layout.has-detail .work-info-main,
+  .discover-layout.has-detail .work-info-main { align-items: center !important; width: 100%; }
+  .library-layout.has-detail .work-title-row,
+  .discover-layout.has-detail .work-title-row { justify-content: center !important; }
+  .library-layout.has-detail .work-title-large,
+  .discover-layout.has-detail .work-title-large { font-size: 20px !important; text-align: center; }
+  .library-layout.has-detail .work-cvs,
+  .library-layout.has-detail .work-tags,
+  .library-layout.has-detail .work-actions,
+  .discover-layout.has-detail .work-cvs,
+  .discover-layout.has-detail .work-tags,
+  .discover-layout.has-detail .work-actions { justify-content: center !important; }
+}
+
+@media (max-width: 767px) {
+  .rp-item .rp-continue-btn {
+    width: auto !important;
+    min-width: 62px !important;
+    padding: 0 9px !important;
+    gap: 3px;
+    font-size: 12px !important;
+  }
+}
+
+/* ==========================================================================
+   补充：手机/平板全局搜索入口与窄屏弹窗尺寸
+   ========================================================================== */
+.mobile-global-search-btn { display: none !important; }
+
+@media (max-width: 1279px) {
+  .mobile-global-search-btn { display: flex !important; align-items: center; justify-content: center; }
+  .global-search-modal {
+    width: calc(100vw - 24px) !important;
+    max-width: 720px !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 16px !important;
+  }
+  .global-search-overlay { padding: 8px !important; }
+  .tag-manager-modal {
+    width: calc(100vw - 24px) !important;
+    max-width: 620px !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+  .download-modal {
+    width: calc(100vw - 24px) !important;
+    max-width: 560px !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .global-search-modal { width: calc(100vw - 16px) !important; max-width: none !important; max-height: calc(100dvh - 16px) !important; }
+  .global-search-input-row { padding: 10px 12px !important; }
+  .global-search-input { font-size: 16px !important; }
+  .tag-manager-modal { width: calc(100vw - 16px) !important; max-width: none !important; max-height: calc(100dvh - 16px) !important; }
+  .download-modal { width: calc(100vw - 16px) !important; max-width: none !important; max-height: calc(100dvh - 16px) !important; }
+}
+
+/* ==========================================================================
+   修复：发现页加载骨架在 Android WebView 中持续闪烁
+   原因：12 张骨架 × 7 个渐变动画同时跑 background-position，重绘量过大
+   ========================================================================== */
+@media (max-width: 1279px) {
+  .skeleton-cover,
+  .skeleton-line,
+  .discover-view .skeleton-cover,
+  .discover-view .skeleton-line {
+    animation: none !important;
+    background-image: none !important;
+    background-color: var(--bg-tertiary, #ede9de) !important;
+    background-position: 0 0 !important;
+    opacity: 1 !important;
+  }
+  .skeleton-card .discover-card-cover { background: var(--bg-secondary, #f5f4ef) !important; }
+  .skeleton-cover { background-color: var(--bg-tertiary, #ede9de) !important; }
+  /* 完全静态的骨架占位：不做任何动画，避免 WebView 闪烁 */
+  .skeleton-card { animation: none !important; opacity: 1 !important; }
+}
+
+@media (max-width: 767px) {
+  /* 手机屏幕只显示 6 张骨架（2 列 × 3 行），减少节点数量 */
+  .discover-grid:has(> .skeleton-card) > .skeleton-card:nth-child(n + 7) { display: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-card { animation: none !important; }
+  .skeleton-cover, .skeleton-line { animation: none !important; }
+}
+
+/* ==========================================================================
+   修复：触屏 sticky hover 导致离开页面后旧导航图标仍像“按下去”
+   ========================================================================== */
+.left-nav-bar .nav-item {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+.left-nav-bar .nav-item.active {
+  background: var(--accent-gradient-soft, rgba(201, 100, 66, 0.12)) !important;
+  color: var(--accent-primary, #c96442) !important;
+}
+@media (hover: none), (pointer: coarse) {
+  .left-nav-bar .nav-item:hover:not(.active) {
+    background: transparent !important;
+    color: var(--text-tertiary, #9b988c) !important;
+  }
+  .left-nav-bar .nav-item:active:not(.active) {
+    background: transparent !important;
+  }
+  .left-nav-bar .nav-item:focus {
+    outline: none !important;
+  }
+  .left-nav-bar .nav-item:focus-visible {
+    outline: 2px solid var(--accent-primary, #c96442) !important;
+    outline-offset: -2px;
+  }
+}
+
+/* ==========================================================================
+   平板短横屏（如 854×456 / 常见 768–1023 宽横屏平板）：重排详情与压扁底部
+   打开详情时隐藏左侧作品列表 → 详情占满全宽 → 左栏作品封面+信息，右栏曲目列表
+   ========================================================================== */
+@media (max-width: 1279px) {
+  /* 防止 scrollIntoView / 聚焦把整个主容器滚上去导致顶部被切 */
+  .app-main, .right-content-area { overflow: clip !important; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
+  .app-main { padding: 6px 8px !important; gap: 6px !important; padding-top: max(6px, env(safe-area-inset-top)) !important; }
+  .right-content-area { gap: 6px !important; min-height: 0 !important; }
+
+  /* 左侧导航压缩：9 项全部完整可见 */
+  .left-nav-bar { padding: 5px 4px !important; gap: 2px !important; overflow: hidden !important; }
+  .left-nav-bar .nav-continue-listen { display: none !important; }
+  .left-nav-bar .nav-items { gap: 1px !important; }
+  .left-nav-bar .nav-item { height: 41px !important; min-height: 41px !important; padding: 3px 0 !important; }
+  .left-nav-bar .nav-item svg { width: 20px !important; height: 20px !important; }
+  .left-nav-bar .nav-bottom { padding-top: 2px !important; gap: 1px !important; }
+
+  /* 详情全宽 */
+  .library-layout.has-detail .library-main,
+  .library-layout.has-detail.hide-sidebar .library-main,
+  .discover-layout.has-detail .discover-main,
+  .discover-layout.has-detail.hide-sidebar .discover-main {
+    display: none !important;
+    flex: 0 0 0 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    opacity: 1 !important;
+    pointer-events: none !important;
+    margin-right: 0 !important;
+  }
+  .library-layout.has-detail > .main-content,
+  .discover-layout.has-detail > .discover-detail-content {
+    display: flex !important;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  .discover-detail-content .content-area,
+  .library-layout .content-area { min-width: 0; min-height: 0; width: 100%; height: 100%; }
+  .work-detail { height: 100% !important; min-height: 0 !important; padding: 0 !important; overflow: hidden !important; }
+  .work-detail-content {
+    flex-direction: row !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    box-sizing: border-box;
+  }
+
+  /* 左栏：作品图片 + 信息（可独立纵向滚动） */
+  .work-hero {
+    flex: 0 0 206px !important;
+    width: 206px !important;
+    max-width: 206px !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scrollbar-width: thin;
+    border-radius: 16px !important;
+  }
+  .work-hero .hero-content {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    text-align: left !important;
+    gap: 7px !important;
+    padding: 10px 10px 12px !important;
+  }
+  .work-hero .work-cover-large {
+    width: 128px !important;
+    max-width: 128px !important;
+    height: 128px !important;
+    align-self: center !important;
+    border-radius: 12px !important;
+    flex-shrink: 0;
+  }
+  .work-hero .work-cover-large img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+  .work-hero .work-info-main { align-items: stretch !important; width: 100% !important; gap: 5px !important; padding-top: 0 !important; min-width: 0; }
+  .work-hero .work-title-row { justify-content: flex-start !important; align-items: flex-start !important; padding-right: 26px !important; gap: 4px !important; }
+  .work-hero .work-title-large {
+    font-size: 14px !important;
+    line-height: 1.35 !important;
+    text-align: left !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .work-hero .work-title-row button, .work-hero .translate-title-btn { flex-shrink: 0; }
+  .work-hero .work-meta-row { flex-wrap: wrap !important; gap: 4px 6px !important; font-size: 11px !important; }
+  .work-hero .work-cvs, .work-hero .work-tags, .work-hero .work-actions { justify-content: flex-start !important; gap: 4px !important; }
+  .work-hero .work-tags { max-height: 52px; overflow: hidden; }
+  .work-hero .work-cvs > *, .work-hero .work-tags > * { font-size: 10.5px !important; padding: 2px 6px !important; }
+  .work-hero .action-btn { min-height: 28px !important; padding: 4px 7px !important; font-size: 11px !important; border-radius: 8px !important; gap: 4px !important; }
+  .work-hero .action-btn svg { width: 13px !important; height: 13px !important; }
+
+  /* 右栏：曲目列表占满剩余宽度与高度，独立滚动 */
+  .work-detail-content > .audio-list-section {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    min-height: 0 !important;
+    padding: 10px 12px !important;
+    border-radius: 16px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .work-detail-content > .audio-list-section .section-header {
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+    margin-bottom: 6px !important;
+    padding: 0 38px 0 2px !important;
+  }
+  .work-detail-content > .audio-list-section .section-title-row { gap: 6px !important; flex-wrap: nowrap !important; }
+  .work-detail-content > .audio-list-section .section-title { font-size: 14px !important; }
+  .work-detail-content > .audio-list-section .section-count { font-size: 11px !important; padding: 1px 7px !important; }
+  .work-detail-content > .audio-list-section .breadcrumb-nav { font-size: 11px !important; flex-wrap: nowrap !important; overflow: hidden; }
+  .work-detail-content > .audio-list-section .back-btn { padding: 2px 9px !important; font-size: 11px !important; }
+  .work-detail-content > .audio-list-section .audio-list {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 4px !important;
+  }
+  .work-detail-content > .audio-list-section .audio-item {
+    padding: 7px 8px !important;
+    gap: 8px !important;
+    min-height: 40px !important;
+    border-radius: 10px !important;
+  }
+  .work-detail-content > .audio-list-section .audio-index { width: 22px !important; font-size: 11px !important; }
+  .work-detail-content > .audio-list-section .audio-name { font-size: 13px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .work-detail-content > .audio-list-section .audio-duration { font-size: 11px !important; min-width: 34px; }
+  .work-detail-content > .audio-list-section .audio-action-btns { gap: 2px !important; }
+  .work-detail-content > .audio-list-section .audio-action-btn { width: 28px !important; height: 28px !important; }
+  .work-detail-content > .audio-list-section .tracks-loading,
+  .work-detail-content > .audio-list-section .tracks-error { padding: 16px 10px !important; gap: 8px !important; }
+  .work-detail-wrapper .detail-close-btn { top: 8px !important; right: 8px !important; width: 32px !important; height: 32px !important; background: var(--bg-tertiary) !important; border: 1px solid var(--border-color); }
+
+  /* 底部播放条压扁：更小的封面/波形/按钮，两行总高约 105–110px */
+  .global-player-bar { border-radius: 14px !important; }
+  .audio-player {
+    grid-template-areas: "left center" "right right" !important;
+    padding: 4px 8px 5px !important;
+    column-gap: 8px !important;
+    row-gap: 2px !important;
+    gap: 2px 8px !important;
+  }
+  .audio-player .player-cover, .audio-player .player-cover-placeholder { width: 36px !important; height: 36px !important; border-radius: 8px !important; }
+  .audio-player .player-center { gap: 1px !important; }
+  .audio-player .player-info-bar { gap: 6px !important; }
+  .audio-player .player-title { font-size: 11.5px !important; line-height: 1.3 !important; }
+  .audio-player .time-display { font-size: 10px !important; gap: 2px !important; }
+  .audio-player .waveform-container { height: 22px !important; border-radius: 6px !important; }
+  .audio-player .player-controls { gap: 8px !important; margin-top: 0 !important; justify-content: center !important; }
+  .audio-player .player-controls .ctrl-btn { height: 28px !important; min-width: 34px !important; padding: 0 6px !important; font-size: 11px !important; border-radius: 8px !important; }
+  .audio-player .player-controls .prev-next-btn { min-width: 30px !important; padding: 0 !important; }
+  .audio-player .player-controls .play-btn { width: 34px !important; height: 34px !important; min-width: 34px !important; }
+  .audio-player .player-controls .play-btn svg { width: 14px !important; height: 14px !important; }
+  .audio-player .player-right { gap: 3px !important; justify-content: center !important; }
+  .audio-player .player-right .ctrl-btn { height: 28px !important; min-height: 28px !important; min-width: 28px !important; width: auto !important; padding: 0 5px !important; border-radius: 8px !important; }
+  .audio-player .player-right .ctrl-btn.loop-btn,
+  .audio-player .player-right .ctrl-btn.shuffle-btn,
+  .audio-player .player-right .ctrl-btn.queue-btn,
+  .audio-player .player-right .ctrl-btn.bookmark-btn,
+  .audio-player .player-right .ctrl-btn.chapter-btn,
+  .audio-player .player-right .ctrl-btn.gallery-btn,
+  .audio-player .player-right .ctrl-btn.ab-loop-btn,
+  .audio-player .player-right .ctrl-btn.playback-rate-btn,
+  .audio-player .player-right .ctrl-btn.script-btn {
+    width: 32px !important;
+    min-width: 32px !important;
+    padding: 0 !important;
+    height: 28px !important;
+  }
+  .audio-player .player-right .ctrl-btn svg { width: 14px !important; height: 14px !important; }
+  .audio-player .queue-controls { gap: 2px !important; margin-left: 0 !important; }
+  .audio-player .player-right .ctrl-btn.playback-rate-btn { width: auto !important; min-width: 40px !important; padding: 0 6px !important; }
+  .audio-player .playback-rate-text { font-size: 10px !important; }
+  .audio-player .ab-loop-text { font-size: 9px !important; }
+  .audio-player .queue-badge, .audio-player .bookmark-badge, .audio-player .chapter-badge, .audio-player .gallery-badge { font-size: 8px !important; min-width: 13px !important; height: 13px !important; line-height: 13px !important; padding: 0 3px !important; }
+  .playback-rate-dropdown { bottom: calc(118px + env(safe-area-inset-bottom)) !important; }
+}
+
+/* 短横屏平板左栏微调：用更高优先级覆盖旧的 768–1023 桌面式 hero 规则 */
+@media (min-width: 768px) and (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
+  .library-layout.has-detail .work-hero .work-cover-large,
+  .discover-layout.has-detail .work-hero .work-cover-large {
+    width: 128px !important;
+    max-width: 128px !important;
+    height: 128px !important;
+    max-height: 128px !important;
+    align-self: center !important;
+  }
+  .library-layout.has-detail .work-hero .work-title-large,
+  .discover-layout.has-detail .work-hero .work-title-large {
+    font-size: 14px !important;
+    line-height: 1.35 !important;
+    text-align: left !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 3 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+    word-break: break-word !important;
+  }
+  .library-layout.has-detail .work-hero .work-title-row,
+  .discover-layout.has-detail .work-hero .work-title-row {
+    justify-content: flex-start !important;
+    align-items: flex-start !important;
+    padding-right: 24px !important;
+    gap: 4px !important;
+  }
+  .library-layout.has-detail .work-hero .work-info-main,
+  .discover-layout.has-detail .work-hero .work-info-main {
+    align-items: stretch !important;
+    width: 100% !important;
+    gap: 4px !important;
+    padding-top: 0 !important;
+  }
+  .library-layout.has-detail .work-hero .work-meta-row,
+  .discover-layout.has-detail .work-hero .work-meta-row {
+    flex-wrap: wrap !important;
+    gap: 3px 5px !important;
+    font-size: 10.5px !important;
+    line-height: 1.3 !important;
+  }
+  .library-layout.has-detail .work-hero .work-meta-row .action-btn,
+  .discover-layout.has-detail .work-hero .work-meta-row .action-btn,
+  .library-layout.has-detail .work-hero .work-meta-row button,
+  .discover-layout.has-detail .work-hero .work-meta-row button {
+    min-height: 24px !important;
+    padding: 2px 6px !important;
+    font-size: 10px !important;
+    border-radius: 7px !important;
+  }
+  .library-layout.has-detail .work-hero .work-cvs,
+  .discover-layout.has-detail .work-hero .work-cvs,
+  .library-layout.has-detail .work-hero .work-tags,
+  .discover-layout.has-detail .work-hero .work-tags,
+  .library-layout.has-detail .work-hero .work-actions,
+  .discover-layout.has-detail .work-hero .work-actions {
+    justify-content: flex-start !important;
+    gap: 3px !important;
+  }
+  .library-layout.has-detail .work-hero .work-tags,
+  .discover-layout.has-detail .work-hero .work-tags {
+    max-height: 26px !important;
+    overflow: hidden !important;
+    flex-wrap: nowrap !important;
+  }
+  .library-layout.has-detail .work-hero .work-tags > *,
+  .discover-layout.has-detail .work-hero .work-tags > *,
+  .library-layout.has-detail .work-hero .work-cvs > *,
+  .discover-layout.has-detail .work-hero .work-cvs > * {
+    font-size: 10px !important;
+    padding: 1px 6px !important;
+    min-height: 22px !important;
+    line-height: 20px !important;
+    white-space: nowrap !important;
+    flex-shrink: 0;
+  }
+  .library-layout.has-detail .work-hero .work-cvs,
+  .discover-layout.has-detail .work-hero .work-cvs { flex-wrap: wrap !important; }
+  .library-layout.has-detail .work-hero .action-btn,
+  .discover-layout.has-detail .work-hero .action-btn {
+    min-height: 26px !important;
+    padding: 3px 6px !important;
+    font-size: 10.5px !important;
+    border-radius: 8px !important;
+    gap: 3px !important;
+  }
+  .library-layout.has-detail .work-hero .action-btn svg,
+  .discover-layout.has-detail .work-hero .action-btn svg { width: 12px !important; height: 12px !important; }
+}
+
+/* 短横屏平板左栏最终压缩：无播放条时左栏无需滚动即可看到全部按钮 */
+@media (min-width: 768px) and (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
+  .library-layout.has-detail .work-hero .hero-content,
+  .discover-layout.has-detail .work-hero .hero-content {
+    gap: 6px !important;
+    padding: 8px 10px 10px !important;
+  }
+  .library-layout.has-detail .work-hero .work-cover-large,
+  .discover-layout.has-detail .work-hero .work-cover-large {
+    width: 116px !important;
+    max-width: 116px !important;
+    height: 116px !important;
+    max-height: 116px !important;
+  }
+  .library-layout.has-detail .work-hero .work-tags,
+  .discover-layout.has-detail .work-hero .work-tags {
+    display: none !important;
+  }
+  .library-layout.has-detail .work-hero .action-btn,
+  .discover-layout.has-detail .work-hero .action-btn {
+    min-height: 24px !important;
+    padding: 2px 5px !important;
+    font-size: 10px !important;
+    gap: 2px !important;
+    border-radius: 7px !important;
+  }
+  .library-layout.has-detail .work-hero .action-btn svg,
+  .discover-layout.has-detail .work-hero .action-btn svg { width: 11px !important; height: 11px !important; }
+}
+
+/* ==========================================================================
+   平板短横屏沉浸模式：释放歌词区域 + 缩小平板字幕字号，让上下文显示更多行
+   原规则 top:80 + padding 40/220 在 456px 高平板上只剩 116px 歌词区（仅 1 行）
+   ========================================================================== */
+@media (min-width: 768px) and (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
+  .immersive-top-bar { padding: 6px 18px !important; }
+  .immersive-close-btn, .immersive-icon-btn { width: 36px !important; height: 36px !important; }
+  .immersive-close-btn svg, .immersive-icon-btn svg { width: 16px !important; height: 16px !important; }
+  .immersive-top-title { font-size: 14px !important; line-height: 1.3 !important; }
+  .immersive-top-sub { font-size: 11px !important; }
+
+  .immersive-layout {
+    top: 54px !important;
+    padding: 4px 24px 116px !important;
+    gap: 20px !important;
+  }
+  .immersive-cover-wrapper { width: 33% !important; min-width: 0 !important; }
+  .immersive-cover { max-height: 100% !important; border-radius: 12px !important; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55) !important; }
+  .immersive-lyrics-panel { min-height: 0 !important; height: 100% !important; }
+
+  .immersive-lyrics-container {
+    max-width: 100% !important;
+    height: 100% !important;
+    padding: 4px 0 !important;
+    mask-image: linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%) !important;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%) !important;
+  }
+  .immersive-lyrics-inner { gap: 3px !important; }
+  .immersive-lyric-line {
+    font-size: calc(var(--immersive-lyric-font-size, 22px) * 0.72) !important;
+    line-height: 1.42 !important;
+    padding: 2px 10px !important;
+    opacity: 0.48 !important;
+    transform: none !important;
+    transition: color 0.12s ease, opacity 0.12s ease !important;
+  }
+  .immersive-lyric-line.active {
+    font-size: calc(var(--immersive-lyric-active-font-size, 34px) * 0.70) !important;
+    line-height: 1.30 !important;
+    padding: 3px 10px !important;
+    opacity: 1 !important;
+  }
+  .immersive-lyric-translated { font-size: 0.78em !important; margin-top: 1px !important; }
+
+  .immersive-bottom-inner { padding: 6px 24px 10px !important; gap: 5px !important; max-width: 760px !important; }
+  .immersive-controls { gap: 6px !important; max-width: 560px !important; }
+  .immersive-ctrl-play { width: 52px !important; height: 52px !important; }
+  .immersive-ctrl-play svg { width: 22px !important; height: 22px !important; }
+  .immersive-ctrl-secondary { width: 40px !important; height: 40px !important; }
+  .immersive-ctrl-secondary svg { width: 18px !important; height: 18px !important; }
+  .immersive-ctrl-small { width: 32px !important; height: 32px !important; }
+  .immersive-ctrl-small svg { width: 15px !important; height: 15px !important; }
+  .immersive-time, .immersive-time-display { font-size: 11px !important; }
+  .immersive-ab-text { font-size: 9px !important; }
+}
+
+/* ==========================================================================
+   手机版四标签导航：我的库 / 发现 / 播放列表 / 更多；收藏并入我的库筛选
+   ========================================================================== */
+.left-nav-bar button.nav-item {
+  appearance: none; -webkit-appearance: none;
+  border: none; padding: 0; background: transparent;
+  font: inherit; cursor: pointer;
+  color: var(--text-tertiary, #9b988c);
+}
+.left-nav-bar button.nav-item.active {
+  color: var(--accent-primary, #c96442) !important;
+}
+.left-nav-bar .settings-btn-icon.favorites-filter-btn.active {
+  color: var(--accent-primary, #c96442) !important;
+  background: var(--accent-gradient-soft, rgba(201, 100, 66, 0.12)) !important;
+  border-color: var(--accent-primary, #c96442) !important;
+}
+@media (max-width: 767px) {
+  .left-nav-bar .nav-items { width: 100% !important; }
+  .left-nav-bar .nav-items .nav-item {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 48px !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 2px !important;
+  }
+  .left-nav-bar .nav-items .nav-item svg { width: 21px !important; height: 21px !important; }
+  .left-nav-bar .nav-items .nav-item .nav-label { font-size: 10px !important; }
+}
+
+/* ==========================================================================
+   手机竖屏沉浸模式：上封面 / 中字幕 / 底部控件完整换行显示
+   原桌面横向布局（左封面 min-width:320 + 右字幕）在 411px 竖屏会把字幕挤出屏幕
+   ========================================================================== */
+@media (max-width: 767px) {
+  .immersive-top-bar {
+    padding: 8px 12px !important;
+    padding-top: max(8px, env(safe-area-inset-top)) !important;
+    gap: 8px !important;
+    align-items: center !important;
+  }
+  .immersive-close-btn, .immersive-icon-btn {
+    width: 38px !important;
+    height: 38px !important;
+    flex-shrink: 0 !important;
+  }
+  .immersive-close-btn svg, .immersive-icon-btn svg { width: 16px !important; height: 16px !important; }
+  .immersive-top-info { padding: 0 4px !important; min-width: 0 !important; flex: 1 1 auto !important; text-align: center; }
+  .immersive-top-title {
+    font-size: 14px !important;
+    line-height: 1.35 !important;
+    max-width: 100% !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    display: block !important;
+  }
+  .immersive-top-sub {
+    font-size: 11px !important;
+    margin-top: 1px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .immersive-top-actions { gap: 6px !important; flex-shrink: 0 !important; }
+
+  .immersive-layout {
+    top: calc(54px + env(safe-area-inset-top)) !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    padding: 6px 12px calc(162px + env(safe-area-inset-bottom)) !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+  }
+  .immersive-cover-wrapper {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: clamp(120px, 25vh, 210px) !important;
+    max-height: 25vh !important;
+  }
+  .immersive-cover {
+    max-height: 100% !important;
+    max-width: 72% !important;
+    width: auto !important;
+    height: auto !important;
+    border-radius: 16px !important;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6) !important;
+  }
+  .immersive-lyrics-panel {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .immersive-lyrics-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    padding: 4px 0 !important;
+    mask-image: linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%) !important;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%) !important;
+  }
+  .immersive-lyrics-inner { gap: 4px !important; }
+  .immersive-lyric-line {
+    font-size: calc(var(--immersive-lyric-font-size, 22px) * 0.72) !important;
+    line-height: 1.42 !important;
+    padding: 2px 8px !important;
+    opacity: 0.5 !important;
+    transform: none !important;
+    transition: color 0.12s ease, opacity 0.12s ease !important;
+  }
+  .immersive-lyric-line.active {
+    font-size: calc(var(--immersive-lyric-active-font-size, 34px) * 0.78) !important;
+    line-height: 1.32 !important;
+    padding: 3px 8px !important;
+    opacity: 1 !important;
+  }
+  .immersive-lyric-translated { font-size: 0.78em !important; margin-top: 1px !important; }
+
+  .immersive-bottom-inner {
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom)) !important;
+    gap: 4px !important;
+    max-width: 100% !important;
+  }
+  .immersive-controls {
+    width: 100% !important;
+    max-width: 100% !important;
+    left: 0 !important;
+    right: 0 !important;
+    margin: 0 auto !important;
+    padding: 0 2px !important;
+    transform: none !important;
+    gap: 4px !important;
+    box-sizing: border-box !important;
+  }
+  .immersive-bottom.controls-visible .immersive-controls { transform: none !important; }
+  .immersive-progress-bar {
+    width: calc(100% - 16px) !important;
+    max-width: 100% !important;
+    height: 5px !important;
+    margin: 2px auto 0 !important;
+  }
+  .immersive-time-row { gap: 4px !important; justify-content: center !important; }
+  .immersive-time { font-size: 11.5px !important; }
+  .immersive-time-divider { font-size: 11px !important; }
+  .immersive-controls-single-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    align-content: center !important;
+    gap: 7px 6px !important;
+    row-gap: 8px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    box-sizing: border-box !important;
+  }
+  .immersive-controls-single-row > * { flex-shrink: 0 !important; }
+  .immersive-volume-wrapper, .immersive-rate-wrapper { flex-shrink: 0 !important; }
+  .immersive-ctrl-play { width: 56px !important; height: 56px !important; min-width: 56px !important; }
+  .immersive-ctrl-play svg { width: 23px !important; height: 23px !important; }
+  .immersive-ctrl-secondary { width: 42px !important; height: 42px !important; min-width: 42px !important; }
+  .immersive-ctrl-secondary svg { width: 18px !important; height: 18px !important; }
+  .immersive-ctrl-small { width: 36px !important; height: 36px !important; min-width: 36px !important; }
+  .immersive-ctrl-small svg { width: 16px !important; height: 16px !important; }
+  .immersive-ab-text { font-size: 9px !important; }
+  .immersive-rate-text, .immersive-playback-rate { font-size: 11px !important; }
+  .immersive-rate-menu, .immersive-playback-rate-menu {
+    bottom: calc(100% + 8px) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    max-height: 220px !important;
+    overflow-y: auto !important;
+  }
+}

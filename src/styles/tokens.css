@@ -1,0 +1,184 @@
+/* ==========================================================================
+   聆音 · 设计令牌与移动端视觉基础（Tokens）
+   仅在手机/平板（≤1279px）强约束字号阶梯、间距、圆角与层级，电脑宽屏保持原有体验；
+   浅色/深色对比度修复在 global.css 中统一生效。
+   ========================================================================== */
+
+:root {
+  /* 间距基准：4px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 圆角三档：控件 / 卡片 / 弹层抽屉 */
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-sheet: 20px;
+
+  /* 语义化表面与分隔线 */
+  --surface-canvas: var(--bg-primary);
+  --surface-card: var(--bg-elevated);
+  --surface-raised: var(--bg-secondary);
+  --surface-sunken: var(--bg-tertiary);
+  --hairline: var(--border-color);
+
+  /* 统一层级（dropdown → nav → sheet → modal → confirm → toast → immersive） */
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-player: 300;
+  --z-nav: 500;
+  --z-sheet: 600;
+  --z-modal: 700;
+  --z-confirm: 800;
+  --z-toast: 900;
+  --z-immersive: 9999;
+
+  /* 动效节奏：指数 ease-out，无回弹 */
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-press: 120ms;
+  --dur-panel: 220ms;
+
+  /* 统一图标线宽 */
+  --icon-stroke: 1.75;
+}
+
+/* 手机/平板固定字号阶梯，消除 dppx 媒体查询与 adaptive.css 的双重覆盖冲突 */
+@media (max-width: 1279px) {
+  :root {
+    --font-size-xs: 12px;
+    --font-size-sm: 13px;
+    --font-size-base: 14px;
+    --font-size-md: 15px;
+    --font-size-lg: 17px;
+    --font-size-xl: 20px;
+    --font-size-2xl: 24px;
+    --font-size-3xl: 28px;
+    --player-height: 64px;
+  }
+
+  /* 解除 global.css 对所有 button 字号的强压，让小按钮/标签按各自阶梯渲染 */
+  button,
+  .btn,
+  .action-btn,
+  .primary-btn,
+  .secondary-btn,
+  .add-btn,
+  .add-media-library-btn,
+  .filter-chip,
+  .filter-tag,
+  .filter-tab,
+  .nav-item,
+  .view-btn {
+    font-size: inherit;
+    line-height: 1.25;
+  }
+
+  /* 标题换行更均衡 */
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  /* 表单控件统一过渡与按下态，避免无意义的 blur 损耗 */
+  input,
+  textarea,
+  select {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border-radius: var(--radius-control);
+    font-size: var(--font-size-base);
+    transition: border-color var(--dur-press) var(--ease-out-expo),
+      background-color var(--dur-press) var(--ease-out-expo),
+      box-shadow var(--dur-press) var(--ease-out-expo);
+  }
+
+  /* 去除移动端无意义的容器级毛玻璃（仅迷你播放条保留一处真实半透明磨砂） */
+  .report-view,
+  .download-view-wrapper,
+  .sidebar-wrapper,
+  .work-detail-card,
+  .track-list-card,
+  .right-tab-wrapper,
+  .discover-wrapper,
+  .library-main,
+  .discover-main,
+  .detail-close-btn {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* 触屏按下反馈：去掉 hover 上浮，改用轻微按压缩放 */
+  .discover-work-card:hover,
+  .work-item:hover,
+  .audio-item:hover,
+  .action-btn:hover,
+  .more-item:hover,
+  .rp-item:hover,
+  .detail-close-btn:hover {
+    transform: none;
+  }
+
+  .discover-work-card,
+  .action-btn,
+  .more-item,
+  .audio-item,
+  .detail-close-btn,
+  .nav-item,
+  .mini-player-ctrl,
+  .work-more-item {
+    transition: background-color var(--dur-press) var(--ease-out-expo),
+      color var(--dur-press) var(--ease-out-expo),
+      border-color var(--dur-press) var(--ease-out-expo),
+      transform var(--dur-press) var(--ease-out-expo);
+  }
+
+  .discover-work-card:active {
+    transform: scale(0.98);
+  }
+
+  .action-btn:active,
+  .detail-close-btn:active,
+  .mini-player-ctrl:active,
+  .work-more-btn:active {
+    transform: scale(0.95);
+  }
+
+  .audio-item:active,
+  .more-item:active,
+  .work-more-item:active {
+    background-color: var(--bg-active);
+  }
+}
+
+/* 统一抽屉入场动画 */
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeInBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 减少动态效果：全局尊重系统设置 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

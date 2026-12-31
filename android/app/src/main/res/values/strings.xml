@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">聆音</string>
+    <string name="title_activity_main">聆音</string>
+    <string name="package_name">com.lingyin.app</string>
+    <string name="custom_url_scheme">com.lingyin.app</string>
+    <string name="native_up">⬆ 上一级目录</string>
+    <string name="native_choose_folder">选择当前文件夹</string>
+    <string name="native_cancel">取消</string>
+    <string name="native_empty">当前目录没有子文件夹</string>
+</resources>
