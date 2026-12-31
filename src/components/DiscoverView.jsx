@@ -205,10 +205,16 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
   const [tagsRetryCount, setTagsRetryCount] = useState(0)
   const [worksRetryCount, setWorksRetryCount] = useState(0)
   const [error, setError] = useState(null)
+  const [pageError, setPageError] = useState(null)
   const [page, setPage] = useState(savedState?.page || 1)
   const [pageSize] = useState(20)
   const [totalPages, setTotalPages] = useState(0)
   const [pageInput, setPageInput] = useState('')
+  const [isCompactPagination, setIsCompactPagination] = useState(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false
+  ))
   const [searchKeyword, setSearchKeyword] = useState(savedState?.searchKeyword || '')
   const [activeTags, setActiveTags] = useState(savedState?.activeTags || [])
   const [excludeTags, setExcludeTags] = useState(savedState?.excludeTags || [])
@@ -238,6 +244,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
   const [showBackToTop, setShowBackToTop] = useState(false)
   const [savedScrollTop, setSavedScrollTop] = useState(savedState?.scrollTop || 0)
   const searchInputRef = useRef(null)
+  const pageInputRef = useRef(null)
   const suggestionsRef = useRef(null)
   const tagListRef = useRef(null)
   const contentRef = useRef(null)
@@ -293,6 +300,20 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
       saveFilterState()
       window.removeEventListener('beforeunload', saveFilterState)
     }
+  }, [])
+
+  // 监听视口宽度切换分页紧凑模式，防止手机窄屏页码条左右溢出裁切
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (e) => setIsCompactPagination(e.matches)
+    setIsCompactPagination(mq.matches)
+    if (mq.addEventListener) {
+      mq.addEventListener('change', onChange)
+      return () => mq.removeEventListener('change', onChange)
+    }
+    mq.addListener(onChange)
+    return () => mq.removeListener(onChange)
   }, [])
 
   useEffect(() => {
@@ -376,17 +397,19 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
   }, [activeTags, excludeTags, activeVas, excludeVas, activeCircles, excludeCircles, 
        minDuration, maxDuration, minRate, minPrice, ageRating, language, searchKeyword])
 
-  // Keep buildSearchQuery ref in sync (breaks dependency chain from fetchWorks)
+  // Keep buildSearchQuery & page refs in sync during render to avoid stale closures
   buildSearchQueryRef.current = buildSearchQuery
 
   const pageRef = useRef(page)
-  useEffect(() => { pageRef.current = page }, [page])
+  pageRef.current = page
 
-  const fetchWorks = useCallback(async () => {
+  const fetchWorks = useCallback(async (requestedPage) => {
+    const targetPage = typeof requestedPage === 'number' ? requestedPage : pageRef.current
     const seq = ++fetchSeqRef.current
     if (worksCountRef.current === 0) setLoading(true)
     setIsFetching(true)
     setError(null)
+    setPageError(null)
     setWorksRetryCount(0)
     try {
       const keyword = buildSearchQueryRef.current ? buildSearchQueryRef.current() : ''
@@ -394,7 +417,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
         if (seq !== fetchSeqRef.current) throw new Error('stale')
         setWorksRetryCount(prev => prev + 1)
         return await window.electronAPI.asmrOneGetWorks({
-          page: pageRef.current,
+          page: targetPage,
           pageSize,
           order: sortBy,
           sort: sortOrder,
@@ -412,7 +435,11 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
     } catch (e) {
       if (unmountedRef.current || seq !== fetchSeqRef.current) return
       console.error('Failed to fetch works after retries:', e)
-      if (worksCountRef.current === 0) setError('加载失败，请检查网络连接')
+      if (worksCountRef.current === 0) {
+        setError('加载失败，请检查网络连接')
+      } else {
+        setPageError(`第 ${targetPage} 页加载失败，请检查网络或重试`)
+      }
       setWorksRetryCount(0)
     } finally {
       if (!unmountedRef.current && seq === fetchSeqRef.current) {
@@ -436,7 +463,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
   // triggers a debounced fetchWorks to prevent API spam
   useEffect(() => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
-    debounceTimerRef.current = setTimeout(() => fetchWorks(), 150)
+    debounceTimerRef.current = setTimeout(() => fetchWorks(page), 150)
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
     }
@@ -444,7 +471,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
       activeTags, excludeTags, activeVas, excludeVas,
       activeCircles, excludeCircles,
       minDuration, maxDuration, minRate, maxRate, minPrice, maxPrice,
-      ageRating, language, searchKeyword])
+      ageRating, language, searchKeyword, fetchWorks])
 
   const suggestions = useMemo(() => {
     const keyword = searchKeyword.trim()
@@ -563,43 +590,89 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
     setPage(1)
   }
 
-  const generatePageNumbers = (currentPage, totalPages) => {
-    if (totalPages <= 0) return []
+  const generatePageNumbers = (currentPage, totalPagesCount, compact = false) => {
+    if (totalPagesCount <= 0) return []
     const pages = []
+
+    if (compact) {
+      // 手机窄屏紧凑模式：严格控制最多 5 个页码/省略号，确保「上一页 + 1 + ... + 末页 + 下一页」绝不超出 360px 屏幕
+      if (totalPagesCount <= 5) {
+        for (let i = 1; i <= totalPagesCount; i++) pages.push(i)
+        return pages
+      }
+      pages.push(1)
+      if (currentPage <= 2) {
+        pages.push(2, 3, '...', totalPagesCount)
+      } else if (currentPage >= totalPagesCount - 1) {
+        pages.push('...', totalPagesCount - 2, totalPagesCount - 1, totalPagesCount)
+      } else {
+        if (currentPage > 3) pages.push('...')
+        pages.push(currentPage)
+        if (currentPage < totalPagesCount - 2) pages.push('...')
+        pages.push(totalPagesCount)
+      }
+      return pages
+    }
+
     const maxVisible = 5
-    
-    if (totalPages <= maxVisible + 2) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i)
+    if (totalPagesCount <= maxVisible + 2) {
+      for (let i = 1; i <= totalPagesCount; i++) pages.push(i)
     } else {
       pages.push(1)
       let start = Math.max(2, currentPage - 2)
-      let end = Math.min(totalPages - 1, currentPage + 2)
-      
+      let end = Math.min(totalPagesCount - 1, currentPage + 2)
+
       if (currentPage <= 3) {
-        end = Math.min(maxVisible, totalPages - 1)
+        end = Math.min(maxVisible, totalPagesCount - 1)
       }
-      if (currentPage >= totalPages - 2) {
-        start = Math.max(2, totalPages - maxVisible + 1)
+      if (currentPage >= totalPagesCount - 2) {
+        start = Math.max(2, totalPagesCount - maxVisible + 1)
       }
-      
+
       if (start > 2) pages.push('...')
       for (let i = start; i <= end; i++) pages.push(i)
-      if (end < totalPages - 1) pages.push('...')
-      pages.push(totalPages)
+      if (end < totalPagesCount - 1) pages.push('...')
+      pages.push(totalPagesCount)
     }
     return pages
   }
 
+  const goToPage = useCallback((nextPage) => {
+    const parsed = parseInt(nextPage, 10)
+    if (!Number.isFinite(parsed)) return
+    const clamped = totalPages > 0
+      ? Math.min(totalPages, Math.max(1, parsed))
+      : Math.max(1, parsed)
+    setSavedScrollTop(0)
+    setPageError(null)
+    if (contentRef.current) {
+      contentRef.current.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+    if (clamped === pageRef.current) {
+      // 已在目标页但之前加载出错时，允许重新拉取当前页
+      fetchWorks(clamped)
+      return
+    }
+    pageRef.current = clamped
+    setPage(clamped)
+  }, [totalPages, fetchWorks])
+
+  const handlePageJumpSubmit = (e) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault()
+    const trimmed = pageInput.trim()
+    if (!trimmed) return
+    const num = parseInt(trimmed, 10)
+    if (!Number.isFinite(num)) return
+    goToPage(num)
+    setPageInput('')
+    if (pageInputRef.current) {
+      pageInputRef.current.blur()
+    }
+  }
+
   const handlePageInputKeyDown = (e) => {
     if (e.key === 'Enter') {
-      const num = parseInt(pageInput, 10)
-      if (num >= 1 && num <= totalPages) {
-        setPage(num)
-        setPageInput('')
-      } else if (num > totalPages) {
-        setPage(totalPages)
-        setPageInput('')
-      }
+      handlePageJumpSubmit(e)
     }
   }
 
@@ -608,9 +681,12 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
     if (totalPages > 0 && page > totalPages) {
       setPage(totalPages)
     }
-  }, [totalPages])
+  }, [totalPages, page])
 
-  const pageNumbers = useMemo(() => generatePageNumbers(page, totalPages), [page, totalPages])
+  const pageNumbers = useMemo(
+    () => generatePageNumbers(page, totalPages, isCompactPagination),
+    [page, totalPages, isCompactPagination]
+  )
 
   const handleTagPickerSelect = (tagName) => {
     if (tagPickerMode === 'include') {
@@ -1286,9 +1362,15 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
               <div className="fetching-spinner" />
               <span>
                 {worksRetryCount > 0 
-                  ? `正在刷新...（第 ${worksRetryCount} 次重试）` 
-                  : '正在刷新...'}
+                  ? `正在加载第 ${page} 页...（第 ${worksRetryCount} 次重试）` 
+                  : `正在加载第 ${page} 页...`}
               </span>
+            </div>
+          )}
+          {pageError && !isFetching && (
+            <div className="discover-page-error-bar">
+              <span>{pageError}</span>
+              <button type="button" className="discover-page-retry-btn" onClick={() => fetchWorks(page)}>重试</button>
             </div>
           )}
           <div className="discover-grid">
@@ -1308,47 +1390,64 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
           </div>
 
           <div className="discover-pagination">
-            <button
-              className="page-btn"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-            >
-              上一页
-            </button>
-            {pageNumbers.map((p, i) => (
-              p === '...' ? (
-                <span key={`dots-${i}`} className="page-dots">...</span>
-              ) : (
-                <button
-                  key={p}
-                  className={`page-num-btn ${p === page ? 'active' : ''}`}
-                  onClick={() => setPage(p)}
-                >
-                  {p}
-                </button>
-              )
-            ))}
-            <button
-              className="page-btn"
-              onClick={() => setPage((p) => p + 1)}
-              disabled={totalPages > 0 ? page >= totalPages : works.length < pageSize}
-            >
-              下一页
-            </button>
-            <div className="page-jump">
-              <span className="page-jump-label">跳转</span>
+            <div className="discover-pagination-nav">
+              <button
+                type="button"
+                className="page-btn"
+                onClick={() => goToPage(page - 1)}
+                disabled={page <= 1}
+              >
+                上一页
+              </button>
+              <div className="page-num-list">
+                {pageNumbers.map((p, i) => (
+                  p === '...' ? (
+                    <span key={`dots-${i}`} className="page-dots">...</span>
+                  ) : (
+                    <button
+                      type="button"
+                      key={p}
+                      className={`page-num-btn ${p === page ? 'active' : ''}`}
+                      onClick={() => goToPage(p)}
+                    >
+                      {p}
+                    </button>
+                  )
+                ))}
+              </div>
+              <button
+                type="button"
+                className="page-btn"
+                onClick={() => goToPage(page + 1)}
+                disabled={totalPages > 0 ? page >= totalPages : works.length < pageSize}
+              >
+                下一页
+              </button>
+            </div>
+            <form className="page-jump" onSubmit={handlePageJumpSubmit}>
+              <span className="page-jump-label">跳至</span>
               <input
+                ref={pageInputRef}
                 className="page-jump-input"
-                type="number"
-                min="1"
-                max={totalPages || 1}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                enterKeyHint="go"
                 value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
+                onChange={(e) => setPageInput(e.target.value.replace(/[^\d]/g, ''))}
                 onKeyDown={handlePageInputKeyDown}
                 placeholder={String(page)}
+                aria-label="输入页码"
               />
               <span className="page-jump-total">/ 共 {totalPages > 0 ? totalPages : '?'} 页</span>
-            </div>
+              <button
+                type="submit"
+                className="page-jump-btn"
+                disabled={!pageInput.trim()}
+              >
+                跳转
+              </button>
+            </form>
           </div>
         </>
       )}
